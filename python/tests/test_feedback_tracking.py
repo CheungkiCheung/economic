@@ -56,3 +56,48 @@ def test_metrics_collector_builds_grouped_funnel_summary():
     assert stats["funnels"]["control"]["ctr"] == 1.0
     assert stats["funnels"]["control"]["cvr"] == 1.0
     assert stats["funnels"]["control"]["conversion_per_exposure"] == 1.0
+
+
+def test_metrics_collector_dedupes_funnel_events_when_dedupe_key_is_present():
+    collector = MetricsCollector()
+    collector.record_business_event(
+        "recommendation_exposure",
+        experiment_group="control",
+        dedupe_key="req-1:exposure:sku:101",
+    )
+    collector.record_business_event(
+        "recommendation_exposure",
+        experiment_group="control",
+        dedupe_key="req-1:exposure:sku:101",
+    )
+
+    stats = collector.get_business_stats()
+
+    assert stats["by_type"]["recommendation_exposure"]["count"] == 2
+    assert stats["funnels"]["control"]["exposures"] == 1
+    assert stats["funnels"]["control"]["ctr"] == 0.0
+    assert stats["funnels"]["control"]["conversion_per_exposure"] == 0.0
+
+
+def test_metrics_collector_keeps_sparse_identifier_events_distinct():
+    collector = MetricsCollector()
+    collector.record_business_event(
+        "recommendation_exposure",
+        experiment_group="control",
+    )
+    collector.record_business_event(
+        "recommendation_exposure",
+        experiment_group="control",
+    )
+
+    stats = collector.get_business_stats()
+
+    assert stats["by_type"]["recommendation_exposure"]["count"] == 2
+    assert stats["funnels"]["control"]["exposures"] == 2
+    assert stats["funnels"]["control"]["ctr"] == 0.0
+
+
+def test_metrics_collector_returns_empty_summary_without_events():
+    collector = MetricsCollector()
+
+    assert collector.get_business_stats() == {"by_type": {}, "funnels": {}}

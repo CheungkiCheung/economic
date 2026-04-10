@@ -10,13 +10,20 @@ from __future__ import annotations
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import Any
 
 
-FUNNEL_EVENT_TYPES = {
-    "recommendation_exposure": "exposures",
-    "recommendation_click": "clicks",
-    "recommendation_conversion": "conversions",
+class FunnelEventType(str, Enum):
+    RECOMMENDATION_EXPOSURE = "recommendation_exposure"
+    RECOMMENDATION_CLICK = "recommendation_click"
+    RECOMMENDATION_CONVERSION = "recommendation_conversion"
+
+
+FUNNEL_EVENT_STAGES = {
+    FunnelEventType.RECOMMENDATION_EXPOSURE: "exposures",
+    FunnelEventType.RECOMMENDATION_CLICK: "clicks",
+    FunnelEventType.RECOMMENDATION_CONVERSION: "conversions",
 }
 
 
@@ -71,6 +78,23 @@ class MetricsCollector:
             }
         return result
 
+    def _build_funnel_dedupe_key(self, event: dict[str, Any], event_index: int) -> str:
+        explicit_key = event.get("dedupe_key")
+        if explicit_key:
+            return str(explicit_key)
+
+        identity_parts = [
+            event.get("request_id"),
+            event.get("product_id"),
+            event.get("sku"),
+            event.get("activity_id"),
+        ]
+        populated_parts = [str(part) for part in identity_parts if part not in (None, "")]
+        if populated_parts:
+            return ":".join(populated_parts)
+
+        return f"event_index:{event_index}"
+
     def get_business_stats(self) -> dict[str, Any]:
         by_type: dict[str, list[dict[str, Any]]] = defaultdict(list)
         funnels: dict[str, dict[str, int]] = defaultdict(
@@ -78,22 +102,18 @@ class MetricsCollector:
         )
         seen: dict[str, set[str]] = defaultdict(set)
 
-        for event in self._business_events:
+        for event_index, event in enumerate(self._business_events):
             by_type[event["type"]].append(event)
 
-            stage = FUNNEL_EVENT_TYPES.get(event["type"])
-            if not stage:
+            try:
+                event_type = FunnelEventType(event["type"])
+            except ValueError:
                 continue
 
+            stage = FUNNEL_EVENT_STAGES[event_type]
+
             group = event.get("experiment_group") or "unknown"
-            dedupe_key = event.get("dedupe_key") or ":".join(
-                [
-                    event.get("request_id") or "",
-                    event.get("product_id") or "",
-                    str(event.get("sku") or ""),
-                    str(event.get("activity_id") or ""),
-                ]
-            )
+            dedupe_key = self._build_funnel_dedupe_key(event, event_index)
             stage_key = f"{stage}:{dedupe_key}"
             if stage_key in seen[group]:
                 continue
