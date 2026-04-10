@@ -47,8 +47,12 @@ def test_metrics_collector_builds_grouped_funnel_summary():
 
     stats = collector.get_business_stats()
 
+    assert stats["by_type"]["recommendation_exposure"]["count"] == 1
+    assert stats["by_type"]["recommendation_click"]["count"] == 1
+    assert stats["by_type"]["recommendation_conversion"]["count"] == 1
     assert stats["funnels"]["control"]["exposures"] == 1
     assert stats["funnels"]["control"]["clicks"] == 1
     assert stats["funnels"]["control"]["conversions"] == 1
     assert stats["funnels"]["control"]["ctr"] == 1.0
     assert stats["funnels"]["control"]["cvr"] == 1.0
+    assert stats["funnels"]["control"]["conversion_per_exposure"] == 1.0
