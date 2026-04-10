@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import Enum
-from typing import Any
+from typing import Any, Optional
 
 from pydantic import BaseModel, Field
 
@@ -17,9 +17,9 @@ class UserSegment(str, Enum):
 
 class UserProfile(BaseModel):
     user_id: str
-    age: int | None = None
-    gender: str | None = None
-    city: str | None = None
+    age: Optional[int] = None
+    gender: Optional[str] = None
+    city: Optional[str] = None
     segments: list[UserSegment] = Field(default_factory=list)
     preferred_categories: list[str] = Field(default_factory=list)
     price_range: tuple[float, float] = (0.0, 10000.0)
@@ -41,12 +41,18 @@ class Product(BaseModel):
     tags: list[str] = Field(default_factory=list)
     score: float = 0.0
     image_url: str = ""
+    sku: Optional[int] = None
+    activity_id: Optional[int] = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 class RecommendationRequest(BaseModel):
     user_id: str
     scene: str = "homepage"
     num_items: int = 10
+    channel: Optional[str] = None
+    source: Optional[str] = None
+    activity_id: Optional[int] = None
     context: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -54,14 +60,14 @@ class AgentResult(BaseModel):
     agent_name: str
     success: bool = True
     latency_ms: float = 0.0
-    error: str | None = None
+    error: Optional[str] = None
     data: dict[str, Any] = Field(default_factory=dict)
     confidence: float = 1.0
 
 
 class UserProfileResult(AgentResult):
     agent_name: str = "user_profile"
-    profile: UserProfile | None = None
+    profile: Optional[UserProfile] = None
 
 
 class ProductRecResult(AgentResult):
@@ -90,5 +96,55 @@ class RecommendationResponse(BaseModel):
     marketing_copies: list[dict[str, str]] = Field(default_factory=list)
     experiment_group: str = "control"
     agent_results: dict[str, AgentResult] = Field(default_factory=dict)
+    business_context: dict[str, Any] = Field(default_factory=dict)
     total_latency_ms: float = 0.0
     timestamp: datetime = Field(default_factory=datetime.now)
+
+
+class FeedbackEventType(str, Enum):
+    EXPOSED = "exposed"
+    EXPOSURE = "exposure"
+    VIEW = "view"
+    CLICK = "click"
+    CLICKED = "clicked"
+    PURCHASE = "purchase"
+    EXCHANGE = "exchange"
+    CONVERTED = "converted"
+    DRAW = "draw"
+    PARTICIPATE = "participate"
+
+
+class RecommendationFeedbackEvent(BaseModel):
+    user_id: str
+    request_id: Optional[str] = None
+    product_id: Optional[str] = None
+    activity_id: Optional[int] = None
+    sku: Optional[int] = None
+    event_type: FeedbackEventType
+    experiment_group: Optional[str] = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class ActivityParticipateRequest(BaseModel):
+    user_id: str
+    activity_id: int
+    sku: Optional[int] = None
+    product_id: Optional[str] = None
+    request_id: Optional[str] = None
+    experiment_group: Optional[str] = None
+    auto_draw: bool = True
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class ActivityParticipateResponse(BaseModel):
+    success: bool
+    user_id: str
+    activity_id: int
+    sku: Optional[int] = None
+    exchange_success: bool = False
+    draw_success: bool = False
+    award: Optional[dict[str, Any]] = None
+    request_id: Optional[str] = None
+    experiment_group: Optional[str] = None
+    message: str = ""
+    business_context: dict[str, Any] = Field(default_factory=dict)

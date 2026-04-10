@@ -13,6 +13,13 @@ from dataclasses import dataclass, field
 from typing import Any
 
 
+FUNNEL_EVENT_TYPES = {
+    "recommendation_exposure": "exposures",
+    "recommendation_click": "clicks",
+    "recommendation_conversion": "conversions",
+}
+
+
 @dataclass
 class AgentMetric:
     call_count: int = 0
@@ -65,12 +72,54 @@ class MetricsCollector:
         return result
 
     def get_business_stats(self) -> dict[str, Any]:
-        if not self._business_events:
-            return {}
-        by_type: dict[str, list[dict]] = defaultdict(list)
-        for e in self._business_events:
-            by_type[e["type"]].append(e)
-        stats = {}
-        for t, events in by_type.items():
-            stats[t] = {"count": len(events)}
+        by_type: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        funnels: dict[str, dict[str, int]] = defaultdict(
+            lambda: {"exposures": 0, "clicks": 0, "conversions": 0}
+        )
+        seen: dict[str, set[str]] = defaultdict(set)
+
+        for event in self._business_events:
+            by_type[event["type"]].append(event)
+
+            stage = FUNNEL_EVENT_TYPES.get(event["type"])
+            if not stage:
+                continue
+
+            group = event.get("experiment_group") or "unknown"
+            dedupe_key = event.get("dedupe_key") or ":".join(
+                [
+                    event.get("request_id") or "",
+                    event.get("product_id") or "",
+                    str(event.get("sku") or ""),
+                    str(event.get("activity_id") or ""),
+                ]
+            )
+            stage_key = f"{stage}:{dedupe_key}"
+            if stage_key in seen[group]:
+                continue
+
+            seen[group].add(stage_key)
+            funnels[group][stage] += 1
+
+        stats = {
+            "by_type": {
+                event_type: {"count": len(events)}
+                for event_type, events in by_type.items()
+            },
+            "funnels": {},
+        }
+        for group, values in funnels.items():
+            exposures = values["exposures"]
+            clicks = values["clicks"]
+            conversions = values["conversions"]
+            stats["funnels"][group] = {
+                "exposures": exposures,
+                "clicks": clicks,
+                "conversions": conversions,
+                "ctr": round(clicks / exposures, 4) if exposures else 0.0,
+                "cvr": round(conversions / clicks, 4) if clicks else 0.0,
+                "conversion_per_exposure": round(conversions / exposures, 4)
+                if exposures
+                else 0.0,
+            }
         return stats
