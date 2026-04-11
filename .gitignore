@@ -18,6 +18,9 @@ target/
 .idea/
 *.iml
 
+# Local external service checkout
+big-market/
+
 # Go
 bin/
 

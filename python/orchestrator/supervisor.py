@@ -39,6 +39,7 @@ from models.schemas import (
     UserProfile,
 )
 from services.ab_test import ABTestEngine
+from services.big_market import BigMarketService
 
 logger = structlog.get_logger()
 
@@ -46,12 +47,17 @@ logger = structlog.get_logger()
 class SupervisorOrchestrator:
     """Coordinates four agents in parallel-then-aggregate pattern."""
 
-    def __init__(self, ab_engine: ABTestEngine | None = None):
+    def __init__(
+        self,
+        ab_engine: ABTestEngine | None = None,
+        big_market_service: BigMarketService | None = None,
+    ):
         self.user_profile_agent = UserProfileAgent()
         self.product_rec_agent = ProductRecAgent()
         self.marketing_copy_agent = MarketingCopyAgent()
         self.inventory_agent = InventoryAgent()
         self.ab_engine = ab_engine or ABTestEngine()
+        self.big_market_service = big_market_service or BigMarketService()
 
     async def recommend(self, request: RecommendationRequest) -> RecommendationResponse:
         request_id = str(uuid.uuid4())
@@ -65,16 +71,27 @@ class SupervisorOrchestrator:
         )
 
         experiment = self.ab_engine.assign(request.user_id)
+        business_snapshot = await self.big_market_service.load_snapshot(
+            user_id=request.user_id,
+            channel=request.channel,
+            source=request.source,
+            activity_id=request.activity_id,
+        )
+        business_context = self.big_market_service.build_business_context(business_snapshot)
+        request_context = {**request.context, **business_context}
+        candidate_products = self.big_market_service.build_candidate_products(business_snapshot)
 
         # Phase 1: parallel — user profile + product recall
         profile_result, rec_result = await asyncio.gather(
             self.user_profile_agent.run(
                 user_id=request.user_id,
-                context=request.context,
+                context=request_context,
             ),
             self.product_rec_agent.run(
                 user_profile=None,
                 num_items=request.num_items * 2,
+                context=request_context,
+                candidate_products=candidate_products,
             ),
         )
 
@@ -85,8 +102,10 @@ class SupervisorOrchestrator:
         rerank_task = self.product_rec_agent.run(
             user_profile=user_profile,
             num_items=request.num_items,
+            context=request_context,
+            candidate_products=raw_products,
         )
-        inventory_task = self.inventory_agent.run(products=raw_products)
+        inventory_task = self.inventory_agent.run(products=raw_products, context=request_context)
 
         rerank_result, inventory_result = await asyncio.gather(
             rerank_task, inventory_task
@@ -129,5 +148,6 @@ class SupervisorOrchestrator:
                 "marketing_copy": copy_result,
                 "inventory": inventory_result,
             },
+            business_context=business_context,
             total_latency_ms=total_latency,
         )

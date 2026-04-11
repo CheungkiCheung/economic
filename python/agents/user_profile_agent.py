@@ -44,13 +44,8 @@ class UserProfileAgent(BaseAgent):
             name="user_profile",
             timeout=settings.agent_timeout_user_profile,
         )
-        self.llm = ChatOpenAI(
-            api_key=settings.llm_api_key,
-            base_url=settings.llm_base_url,
-            model=settings.llm_model,
-            temperature=0.3,
-            max_tokens=1024,
-        )
+        self._settings = settings
+        self.llm: ChatOpenAI | None = None
         self.feature_store: Any = None  # injected in Phase 2
 
     async def _execute(self, **kwargs: Any) -> UserProfileResult:
@@ -59,11 +54,20 @@ class UserProfileAgent(BaseAgent):
 
         behavior_data = await self._collect_behavior(user_id, context)
 
+        if not self._settings.llm_api_key:
+            profile_data = self._build_profile_without_llm(user_id, behavior_data)
+            return UserProfileResult(
+                success=True,
+                profile=profile_data,
+                data={"raw_analysis": "rule_based_profile"},
+                confidence=0.7,
+            )
+
         messages = [
             SystemMessage(content=SYSTEM_PROMPT),
             HumanMessage(content=f"用户ID: {user_id}\n行为数据: {json.dumps(behavior_data, ensure_ascii=False)}"),
         ]
-        response = await self.llm.ainvoke(messages)
+        response = await self._get_llm().ainvoke(messages)
 
         profile_data = self._parse_profile(user_id, response.content)
 
@@ -118,3 +122,44 @@ class UserProfileAgent(BaseAgent):
             rfm_score=data.get("rfm_score", {}),
             real_time_tags=data.get("real_time_tags", {}),
         )
+
+    def _build_profile_without_llm(self, user_id: str, behavior_data: dict[str, Any]) -> UserProfile:
+        recent_views = behavior_data.get("recent_views", [])
+        recent_purchases = behavior_data.get("recent_purchases", [])
+        purchase_count = int(
+            behavior_data.get("purchase_count_30d")
+            or behavior_data.get("purchase_count_7d")
+            or len(recent_purchases)
+        )
+        avg_order_amount = float(behavior_data.get("avg_order_amount") or 0)
+        preferred_categories = list(dict.fromkeys(recent_views[:3] + recent_purchases[:2]))
+
+        segments = [UserSegment.ACTIVE]
+        if purchase_count == 0 and recent_views:
+            segments = [UserSegment.NEW_USER]
+        elif avg_order_amount >= 500 or purchase_count >= 5:
+            segments = [UserSegment.HIGH_VALUE]
+        elif avg_order_amount and avg_order_amount <= 150:
+            segments = [UserSegment.PRICE_SENSITIVE]
+
+        active_hours = behavior_data.get("active_hours") or []
+        rfm = behavior_data.get("rfm") or {}
+        return UserProfile(
+            user_id=user_id,
+            segments=segments,
+            preferred_categories=preferred_categories,
+            price_range=(0.0, max(avg_order_amount * 3, 300.0)),
+            rfm_score=rfm if isinstance(rfm, dict) else {},
+            real_time_tags={"active_hours": active_hours},
+        )
+
+    def _get_llm(self) -> ChatOpenAI:
+        if self.llm is None:
+            self.llm = ChatOpenAI(
+                api_key=self._settings.llm_api_key,
+                base_url=self._settings.llm_base_url,
+                model=self._settings.llm_model,
+                temperature=0.3,
+                max_tokens=1024,
+            )
+        return self.llm

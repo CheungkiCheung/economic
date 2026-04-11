@@ -26,6 +26,7 @@ from agents import (
 )
 from models.schemas import Product, UserProfile
 from services.ab_test import ABTestEngine
+from services.big_market import BigMarketService
 
 
 class PipelineState(TypedDict, total=False):
@@ -33,7 +34,11 @@ class PipelineState(TypedDict, total=False):
     user_id: str
     scene: str
     num_items: int
+    channel: str | None
+    source: str | None
+    activity_id: int | None
     context: dict[str, Any]
+    business_context: dict[str, Any]
     experiment_group: str
 
     user_profile: UserProfile | None
@@ -53,6 +58,7 @@ product_rec_agent = ProductRecAgent()
 marketing_copy_agent = MarketingCopyAgent()
 inventory_agent = InventoryAgent()
 ab_engine = ABTestEngine()
+big_market_service = BigMarketService()
 
 
 async def init_node(state: PipelineState) -> PipelineState:
@@ -61,6 +67,16 @@ async def init_node(state: PipelineState) -> PipelineState:
     state["agent_results"] = {}
     exp = ab_engine.assign(state["user_id"])
     state["experiment_group"] = exp.get("group", "control")
+    snapshot = await big_market_service.load_snapshot(
+        user_id=state["user_id"],
+        channel=state.get("channel"),
+        source=state.get("source"),
+        activity_id=state.get("activity_id"),
+    )
+    business_context = big_market_service.build_business_context(snapshot)
+    state["context"] = {**state.get("context", {}), **business_context}
+    state["business_context"] = business_context
+    state["raw_products"] = big_market_service.build_candidate_products(snapshot)
     return state
 
 
@@ -78,6 +94,8 @@ async def product_recall_node(state: PipelineState) -> PipelineState:
     result = await product_rec_agent.run(
         user_profile=None,
         num_items=state.get("num_items", 10) * 2,
+        context=state.get("context", {}),
+        candidate_products=state.get("raw_products", []),
     )
     state["raw_products"] = getattr(result, "products", [])
     state["agent_results"]["product_recall"] = result
@@ -99,6 +117,8 @@ async def rerank_node(state: PipelineState) -> PipelineState:
     result = await product_rec_agent.run(
         user_profile=state.get("user_profile"),
         num_items=state.get("num_items", 10),
+        context=state.get("context", {}),
+        candidate_products=state.get("raw_products", []),
     )
     state["ranked_products"] = getattr(result, "products", state.get("raw_products", []))
     state["agent_results"]["rerank"] = result
@@ -108,6 +128,7 @@ async def rerank_node(state: PipelineState) -> PipelineState:
 async def inventory_node(state: PipelineState) -> PipelineState:
     result = await inventory_agent.run(
         products=state.get("raw_products", []),
+        context=state.get("context", {}),
     )
     state["available_ids"] = set(getattr(result, "available_products", []))
     state["agent_results"]["inventory"] = result

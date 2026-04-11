@@ -64,21 +64,18 @@ class ProductRecAgent(BaseAgent):
             name="product_rec",
             timeout=settings.agent_timeout_product_rec,
         )
-        self.llm = ChatOpenAI(
-            api_key=settings.llm_api_key,
-            base_url=settings.llm_base_url,
-            model=settings.llm_model,
-            temperature=0.3,
-            max_tokens=512,
-        )
+        self._settings = settings
+        self.llm: ChatOpenAI | None = None
         self.vector_store: Any = None  # injected in Phase 2
 
     async def _execute(self, **kwargs: Any) -> ProductRecResult:
         user_profile: UserProfile | None = kwargs.get("user_profile")
         num_items: int = kwargs.get("num_items", 10)
+        context: dict[str, Any] = kwargs.get("context", {})
+        candidate_products: list[Product] = kwargs.get("candidate_products", [])
 
-        candidates = await self._recall(user_profile, num_items * 3)
-        ranked_ids = await self._rerank(user_profile, candidates, num_items)
+        candidates = await self._recall(user_profile, num_items * 3, candidate_products)
+        ranked_ids = await self._rerank(user_profile, candidates, num_items, context)
 
         id_to_product = {p.product_id: p for p in candidates}
         final_products = []
@@ -100,8 +97,28 @@ class ProductRecAgent(BaseAgent):
             confidence=0.8,
         )
 
-    async def _recall(self, profile: UserProfile | None, limit: int) -> list[Product]:
+    async def _recall(
+        self,
+        profile: UserProfile | None,
+        limit: int,
+        candidate_products: list[Product] | None = None,
+    ) -> list[Product]:
         """Multi-strategy recall: collaborative filtering + vector search + popularity."""
+        if candidate_products:
+            candidates = list(candidate_products)
+            if profile and profile.preferred_categories:
+                preferred = set(profile.preferred_categories)
+                candidates.sort(
+                    key=lambda p: (
+                        p.category in preferred,
+                        p.metadata.get("credit_affordable", False),
+                        p.stock > 0,
+                        random.random(),
+                    ),
+                    reverse=True,
+                )
+            return candidates[:limit]
+
         if self.vector_store:
             pass  # Phase 2: real vector search
 
@@ -116,18 +133,37 @@ class ProductRecAgent(BaseAgent):
         return candidates[:limit]
 
     async def _rerank(
-        self, profile: UserProfile | None, candidates: list[Product], num_items: int
+        self,
+        profile: UserProfile | None,
+        candidates: list[Product],
+        num_items: int,
+        context: dict[str, Any] | None = None,
     ) -> list[str]:
         if not profile:
             return [p.product_id for p in candidates[:num_items]]
+
+        context = context or {}
+        if not self._settings.llm_api_key:
+            return self._rule_based_rerank(profile, candidates, num_items, context)
 
         profile_summary = {
             "segments": [s.value for s in profile.segments],
             "preferred_categories": profile.preferred_categories,
             "price_range": list(profile.price_range),
+            "credit_balance": context.get("credit_balance"),
+            "remaining_quota": context.get("remaining_quota"),
+            "activity_id": context.get("activity_id"),
         }
         candidate_summary = [
-            {"id": p.product_id, "name": p.name, "category": p.category, "price": p.price, "tags": p.tags}
+            {
+                "id": p.product_id,
+                "name": p.name,
+                "category": p.category,
+                "price": p.price,
+                "tags": p.tags,
+                "stock": p.stock,
+                "metadata": p.metadata,
+            }
             for p in candidates
         ]
         prompt = RERANK_PROMPT.format(
@@ -139,7 +175,7 @@ class ProductRecAgent(BaseAgent):
             SystemMessage(content="你是电商推荐排序专家。"),
             HumanMessage(content=prompt),
         ]
-        response = await self.llm.ainvoke(messages)
+        response = await self._get_llm().ainvoke(messages)
         try:
             raw = response.content.strip()
             if raw.startswith("```"):
@@ -147,3 +183,45 @@ class ProductRecAgent(BaseAgent):
             return json.loads(raw)
         except (json.JSONDecodeError, IndexError):
             return [p.product_id for p in candidates[:num_items]]
+
+    def _rule_based_rerank(
+        self,
+        profile: UserProfile,
+        candidates: list[Product],
+        num_items: int,
+        context: dict[str, Any],
+    ) -> list[str]:
+        preferred = set(profile.preferred_categories)
+        min_price, max_price = profile.price_range
+        credit_balance = context.get("credit_balance")
+
+        scored = []
+        for idx, product in enumerate(candidates):
+            score = 0.0
+            if product.category in preferred:
+                score += 5.0
+            if min_price <= product.price <= max_price:
+                score += 3.0
+            if product.metadata.get("credit_affordable", False):
+                score += 2.0
+            if credit_balance is not None and product.price <= float(credit_balance):
+                score += 2.0
+            if "新品" in product.tags:
+                score += 1.0
+            score += min(product.stock / 100.0, 2.0)
+            score -= idx * 0.01
+            scored.append((score, product.product_id))
+
+        scored.sort(key=lambda item: item[0], reverse=True)
+        return [product_id for _, product_id in scored[:num_items]]
+
+    def _get_llm(self) -> ChatOpenAI:
+        if self.llm is None:
+            self.llm = ChatOpenAI(
+                api_key=self._settings.llm_api_key,
+                base_url=self._settings.llm_base_url,
+                model=self._settings.llm_model,
+                temperature=0.3,
+                max_tokens=512,
+            )
+        return self.llm

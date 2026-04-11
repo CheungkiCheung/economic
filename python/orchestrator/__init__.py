@@ -1,4 +1,10 @@
-from .supervisor import SupervisorOrchestrator
-from .graph import build_recommendation_graph
+"""Orchestrator package.
 
-__all__ = ["SupervisorOrchestrator", "build_recommendation_graph"]
+Keep package import side effects low so tests can import specific orchestrators
+without eagerly building LangGraph state or LLM clients.
+"""
+
+__all__ = [
+    "graph",
+    "supervisor",
+]

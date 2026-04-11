@@ -31,6 +31,8 @@ class InventoryAgent(BaseAgent):
 
     async def _execute(self, **kwargs: Any) -> InventoryResult:
         products: list[Product] = kwargs.get("products", [])
+        context: dict[str, Any] = kwargs.get("context", {})
+        remaining_quota = context.get("remaining_quota")
 
         available = []
         low_stock_alerts = []
@@ -62,6 +64,8 @@ class InventoryAgent(BaseAgent):
                 })
 
             limit = self._calc_purchase_limit(product, stock)
+            if remaining_quota is not None and limit is not None:
+                limit = min(limit, int(remaining_quota))
             if limit is not None:
                 purchase_limits[product.product_id] = limit
 

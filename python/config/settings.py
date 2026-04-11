@@ -25,6 +25,12 @@ class Settings(BaseSettings):
     # Database
     database_url: str = "sqlite:///./ecommerce.db"
 
+    # big-market integration
+    big_market_enabled: bool = True
+    big_market_base_url: str = "http://localhost:8091"
+    big_market_api_version: str = "v1"
+    big_market_timeout_seconds: float = 3.0
+
     # A/B Testing
     ab_test_enabled: bool = True
     ab_test_default_bucket_count: int = 100

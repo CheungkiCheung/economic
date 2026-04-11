@@ -9,11 +9,45 @@ A/B测试引擎
 from __future__ import annotations
 
 import hashlib
+import math
+import random
 import time
 from dataclasses import dataclass, field
 from typing import Any
 
-import numpy as np
+try:
+    import numpy as np
+except ModuleNotFoundError:
+    class _FallbackArray(list):
+        def mean(self) -> float:
+            return sum(self) / len(self) if self else 0.0
+
+        def std(self) -> float:
+            if not self:
+                return 0.0
+            mean = self.mean()
+            variance = sum((value - mean) ** 2 for value in self) / len(self)
+            return math.sqrt(variance)
+
+        def min(self) -> float:
+            return min(self) if self else 0.0
+
+        def max(self) -> float:
+            return max(self) if self else 0.0
+
+    class _FallbackRandom:
+        @staticmethod
+        def beta(alpha: float, beta: float) -> float:
+            return random.betavariate(alpha, beta)
+
+    class _FallbackNumpy:
+        random = _FallbackRandom()
+
+        @staticmethod
+        def array(values: list[float]) -> _FallbackArray:
+            return _FallbackArray(values)
+
+    np = _FallbackNumpy()
 
 
 @dataclass

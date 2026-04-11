@@ -64,13 +64,8 @@ class MarketingCopyAgent(BaseAgent):
             name="marketing_copy",
             timeout=settings.agent_timeout_marketing_copy,
         )
-        self.llm = ChatOpenAI(
-            api_key=settings.llm_api_key,
-            base_url=settings.llm_base_url,
-            model=settings.llm_model,
-            temperature=0.9,
-            max_tokens=2048,
-        )
+        self._settings = settings
+        self.llm: ChatOpenAI | None = None
 
     async def _execute(self, **kwargs: Any) -> MarketingCopyResult:
         user_profile: UserProfile | None = kwargs.get("user_profile")
@@ -78,6 +73,16 @@ class MarketingCopyAgent(BaseAgent):
 
         if not products:
             return MarketingCopyResult(success=True, copies=[], confidence=1.0)
+
+        if not self._settings.llm_api_key:
+            copies = [self._build_copy_without_llm(user_profile, product) for product in products]
+            return MarketingCopyResult(
+                success=True,
+                copies=copies,
+                prompt_template_used=self._select_template(user_profile).value,
+                data={"raw_response": "rule_based_copy"},
+                confidence=0.7,
+            )
 
         template_key = self._select_template(user_profile)
         system_prompt = PROMPT_TEMPLATES[template_key]
@@ -91,7 +96,7 @@ class MarketingCopyAgent(BaseAgent):
             SystemMessage(content=system_prompt + COPY_OUTPUT_INSTRUCTION),
             HumanMessage(content=f"商品列表:\n{product_info}"),
         ]
-        response = await self.llm.ainvoke(messages)
+        response = await self._get_llm().ainvoke(messages)
 
         copies = self._parse_copies(response.content)
         copies = [self._compliance_check(c) for c in copies]
@@ -135,3 +140,33 @@ class MarketingCopyAgent(BaseAgent):
             text = re.sub(re.escape(word), "***", text)
         copy_item["copy"] = text
         return copy_item
+
+    def _build_copy_without_llm(
+        self, profile: UserProfile | None, product: Product
+    ) -> dict[str, str]:
+        template = self._select_template(profile)
+        if template == UserSegment.NEW_USER:
+            text = f"新人更适合先试试 {product.name}，门槛低，当前可直接参与。"
+        elif template == UserSegment.HIGH_VALUE:
+            text = f"{product.name} 适合高价值用户优先参与，当前活动库存充足。"
+        elif template == UserSegment.PRICE_SENSITIVE:
+            text = f"{product.name} 当前性价比较高，建议优先兑换参与。"
+        elif template == UserSegment.CHURN_RISK:
+            text = f"好久不见，{product.name} 正适合你回来试一次活动机会。"
+        else:
+            text = f"结合你最近的偏好，推荐优先看看 {product.name}。"
+
+        return self._compliance_check(
+            {"product_id": product.product_id, "copy": text}
+        )
+
+    def _get_llm(self) -> ChatOpenAI:
+        if self.llm is None:
+            self.llm = ChatOpenAI(
+                api_key=self._settings.llm_api_key,
+                base_url=self._settings.llm_base_url,
+                model=self._settings.llm_model,
+                temperature=0.9,
+                max_tokens=2048,
+            )
+        return self.llm
