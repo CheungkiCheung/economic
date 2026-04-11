@@ -21,6 +21,24 @@
    - `执行抽奖`
    - `回流兑换/抽奖结果`
 
+## 本地演示入口
+
+1. 启动 big-market 本地服务，并确认活动接口监听在 `http://localhost:8091`
+2. 启动 Python AI 服务：
+
+```bash
+cd python
+ECOM_BIG_MARKET_ENABLED=true \
+ECOM_BIG_MARKET_BASE_URL=http://localhost:8091 \
+/tmp/economic-venv/bin/python main.py
+```
+
+3. 打开演示页：`http://localhost:8000/demo`
+4. 页面启动时会读取 `/api/v1/demo/status`，同步默认用户、活动、渠道和 big-market 地址
+5. 点击“生成推荐”，再点击推荐卡片上的“兑换并抽奖”，完成 `推荐 -> 兑换 -> 抽奖 -> 指标回流`
+
+如果 big-market 活动查询不可用，AI 服务会把 `business_context` 降级为空对象，并继续使用本地 mock 推荐候选，方便现场讲解降级策略。
+
 ## 推荐请求示例
 
 ```bash
@@ -44,6 +62,19 @@ curl -X POST http://localhost:8000/api/v1/recommend \
 - `business_context.credit_balance`
 - `business_context.remaining_quota`
 - `business_context.sku_count`
+
+## Demo 状态接口
+
+```bash
+curl http://localhost:8000/api/v1/demo/status
+```
+
+该接口返回：
+
+- `ui_available`：演示页静态资源是否存在
+- `routes`：演示页、推荐、参与活动、指标接口路径
+- `defaults`：页面表单默认用户、场景、渠道、活动和行为信号
+- `big_market`：当前 Python 服务读取到的 big-market 开关、地址和 API 版本
 
 ## 在线执行示例
 

@@ -414,6 +414,19 @@ func (s *Supervisor) Recommend(ctx context.Context, req *model.RecommendRequest)
 
 ## 🚀 快速上手运行
 
+### AI + big-market 演示闭环
+
+如果你已经在本地运行了 `big-market`，推荐先跑 Python 版演示台：
+
+```bash
+cd python
+ECOM_BIG_MARKET_ENABLED=true \
+ECOM_BIG_MARKET_BASE_URL=http://localhost:8091 \
+/tmp/economic-venv/bin/python main.py
+```
+
+然后打开 `http://localhost:8000/demo`。页面会通过 `/api/v1/demo/status` 读取默认演示参数，并调用 `/api/v1/recommend` 与 `/api/v1/activity/participate` 完成“AI 推荐 -> DDD 兑换/抽奖 -> 指标回流”的闭环。
+
 ### 前置条件
 
 - Python 3.11+ / Java 17+ / Go 1.22+（选一个语言即可）
