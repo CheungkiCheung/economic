@@ -50,6 +50,16 @@ logger = structlog.get_logger()
 settings = get_settings()
 BASE_DIR = Path(__file__).resolve().parent
 UI_DIR = BASE_DIR / "ui"
+DEMO_DEFAULTS = {
+    "user_id": "xfg",
+    "scene": "activity_page",
+    "channel": "c01",
+    "source": "s01",
+    "activity_id": 100401,
+    "num_items": 3,
+    "recent_views": ["digital_accessories", "coupon"],
+    "recent_purchases": ["points_mall"],
+}
 
 
 ab_engine = ABTestEngine()
@@ -109,6 +119,25 @@ async def root():
 @app.get("/demo")
 async def demo():
     return FileResponse(UI_DIR / "index.html")
+
+
+@app.get("/api/v1/demo/status")
+async def demo_status():
+    return {
+        "ui_available": UI_DIR.exists(),
+        "routes": {
+            "demo": "/demo",
+            "recommend": "/api/v1/recommend",
+            "participate": "/api/v1/activity/participate",
+            "metrics": "/api/v1/metrics",
+        },
+        "defaults": DEMO_DEFAULTS,
+        "big_market": {
+            "enabled": settings.big_market_enabled,
+            "base_url": settings.big_market_base_url,
+            "api_version": settings.big_market_api_version,
+        },
+    }
 
 
 @app.post("/api/v1/recommend", response_model=RecommendationResponse)
