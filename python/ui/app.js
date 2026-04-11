@@ -1,4 +1,4 @@
-const defaults = {
+let defaults = {
   userId: "xfg",
   scene: "activity_page",
   channel: "c01",
@@ -14,6 +14,7 @@ const state = {
   participation: null,
   lastExecution: null,
   lastInput: null,
+  demoStatus: null,
 };
 
 const elements = {
@@ -61,6 +62,31 @@ function escapeHtml(value) {
 
 function cloneData(value) {
   return JSON.parse(JSON.stringify(value));
+}
+
+function normalizeDemoDefaults(apiDefaults = {}) {
+  return {
+    userId: apiDefaults.user_id ?? defaults.userId,
+    scene: apiDefaults.scene ?? defaults.scene,
+    channel: apiDefaults.channel ?? defaults.channel,
+    source: apiDefaults.source ?? defaults.source,
+    activityId: String(apiDefaults.activity_id ?? defaults.activityId),
+    numItems: String(apiDefaults.num_items ?? defaults.numItems),
+    recentViews: (apiDefaults.recent_views ?? defaults.recentViews.split(",")).join(","),
+    recentPurchases: (apiDefaults.recent_purchases ?? defaults.recentPurchases.split(",")).join(","),
+  };
+}
+
+function applyDemoStatus(status) {
+  state.demoStatus = status;
+  defaults = normalizeDemoDefaults(status.defaults || {});
+  resetForm();
+
+  const bigMarket = status.big_market || {};
+  elements.healthBadge.textContent = bigMarket.enabled
+    ? `AI 服务在线 · big-market: ${bigMarket.base_url}/api/${bigMarket.api_version}`
+    : "AI 服务在线 · big-market 已关闭，使用本地推荐回退";
+  elements.healthBadge.classList.remove("muted");
 }
 
 function formatMetric(value) {
@@ -535,14 +561,15 @@ async function requestJson(url, options = {}) {
   return data;
 }
 
-async function fetchHealth() {
+async function fetchDemoStatus() {
   try {
-    const health = await requestJson("/health");
-    elements.healthBadge.textContent = `AI 服务在线 · ${health.model}`;
-    elements.healthBadge.classList.remove("muted");
+    const status = await requestJson("/api/v1/demo/status");
+    applyDemoStatus(status);
+    appendEvent("演示配置已加载，页面参数已同步后端默认值。");
   } catch (error) {
-    elements.healthBadge.textContent = `服务检查失败：${error.message}`;
+    elements.healthBadge.textContent = `演示配置加载失败：${error.message}`;
     elements.healthBadge.classList.add("muted");
+    appendEvent(`演示配置加载失败：${error.message}`);
   }
 }
 
@@ -637,6 +664,7 @@ elements.resetButton.addEventListener("click", resetForm);
 });
 
 resetForm();
-fetchHealth();
-renderAll();
-appendEvent("演示页已就绪，可以直接点击“生成推荐”。");
+fetchDemoStatus().finally(() => {
+  renderAll();
+  appendEvent("演示页已就绪，可以直接点击“生成推荐”。");
+});

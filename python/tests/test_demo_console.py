@@ -37,3 +37,11 @@ def test_demo_status_returns_defaults_and_big_market_configuration():
         "base_url": main_app.settings.big_market_base_url,
         "api_version": main_app.settings.big_market_api_version,
     }
+
+
+def test_demo_console_uses_status_endpoint_for_runtime_defaults():
+    app_js = (main_app.UI_DIR / "app.js").read_text(encoding="utf-8")
+
+    assert "/api/v1/demo/status" in app_js
+    assert "applyDemoStatus" in app_js
+    assert "big-market:" in app_js
