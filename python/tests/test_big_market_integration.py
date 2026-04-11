@@ -138,6 +138,27 @@ def test_load_snapshot_parses_big_market_endpoints():
     assert snapshot.sku_products[0].activity_id == 100301
 
 
+def test_load_snapshot_returns_none_when_activity_lookup_unavailable():
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/query_stage_activity_id"):
+            return httpx.Response(503, json={"code": "9999", "info": "service unavailable"})
+        raise AssertionError(f"unexpected request path: {path}")
+
+    transport = httpx.MockTransport(handler)
+    service = BigMarketService(
+        base_url="http://testserver",
+        enabled=True,
+        client_factory=lambda: httpx.AsyncClient(transport=transport),
+    )
+
+    snapshot = asyncio.run(
+        service.load_snapshot(user_id="u1001", channel="miniapp", source="homepage")
+    )
+
+    assert snapshot is None
+
+
 def test_supervisor_integration_with_big_market_snapshot():
     snapshot = BigMarketSnapshot(
         user_id="u1001",

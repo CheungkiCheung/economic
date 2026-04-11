@@ -88,7 +88,16 @@ class BigMarketService:
 
         resolved_activity_id = activity_id
         if resolved_activity_id is None and channel and source:
-            resolved_activity_id = await self.query_stage_activity_id(channel, source)
+            try:
+                resolved_activity_id = await self.query_stage_activity_id(channel, source)
+            except (httpx.HTTPError, ValueError) as exc:
+                logger.warning(
+                    "big_market.activity_lookup_unavailable",
+                    channel=channel,
+                    source=source,
+                    error=str(exc),
+                )
+                return None
 
         if resolved_activity_id is None:
             return None
