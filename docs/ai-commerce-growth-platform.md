@@ -150,13 +150,20 @@ PYTHONPYCACHEPREFIX=/tmp /tmp/economic-venv/bin/python -m pytest python/tests/te
 ```bash
 cd /Users/zhangqixiang/0_1WORK/AIITEM/economic/big-market
 export JAVA_HOME=$(/usr/libexec/java_home -v 21)
-mvn -Dmaven.repo.local=/tmp/big-market-m2 -pl big-market-app -Dtest=RaffleActivityControllerTest,ErpOperateControllerTest test
+mvn -Dmaven.repo.local=/tmp/big-market-m2 -pl big-market-app -DskipTests=false -Dtest=ErpOperateControllerTest test
 ```
+
+说明：
+
+- `ErpOperateControllerTest` 是新增 `query_growth_scene` 聚合读接口的低依赖单元测试，不启动完整 Spring/Dubbo/Nacos/Redis 链路，适合本地和面试演示验证。
+- `RaffleActivityControllerTest` 等原有测试属于依赖 Nacos、Redis、MySQL 的历史集成测试，当前本地最小闭环不把它们混入默认验证命令。
+- 如果要验证完整 Java 活动执行链路，应先启动 `big-market/docs/dev-ops/docker-compose-environment.yml` 中的基础设施，再运行对应集成测试。
 
 ## 秋招讲法
 
 - 技术选型上，我没有把 Agent 和交易执行强行写成一种风格，而是采用 `Python AI 决策层 + Java DDD 业务执行层` 的双核心架构
 - 聚合读接口 `query_growth_scene` 用来降低 AI 侧读取业务上下文的复杂度，同时保留 Java 领域服务的边界
 - 页面不是纯推荐 demo，而是完整体现了推荐、激励、执行和反馈刷新
+- 测试策略上，我把新增增长聚合接口做成低依赖单元测试，把原有需要中间件的活动链路归为集成测试，避免“本地跑不起来”的问题影响秋招演示可信度
 
 这套讲法比单独讲推荐算法或者单独讲抽奖系统都更稳，也更容易 defend。
