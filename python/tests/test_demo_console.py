@@ -20,6 +20,7 @@ def test_demo_status_returns_defaults_and_big_market_configuration():
         "demo": "/demo",
         "recommend": "/api/v1/recommend",
         "growth_decision": "/api/v1/growth/decision",
+        "growth_evaluate": "/api/v1/growth/evaluate",
         "participate": "/api/v1/activity/participate",
         "metrics": "/api/v1/metrics",
     }
@@ -82,3 +83,4 @@ def test_demo_status_exposes_growth_decision_route():
 
     assert response.status_code == 200
     assert response.json()["routes"]["growth_decision"] == "/api/v1/growth/decision"
+    assert response.json()["routes"]["growth_evaluate"] == "/api/v1/growth/evaluate"

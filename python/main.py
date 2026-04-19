@@ -43,6 +43,7 @@ from orchestrator.graph import build_recommendation_graph
 from services.ab_test import ABTestEngine
 from services.big_market import BigMarketService
 from services.feature_store import FeatureStore
+from services.growth_evaluation import evaluate_growth_decision
 from services.metrics import MetricsCollector
 from services.recommendation_tracking import RecommendationTracker
 
@@ -129,6 +130,7 @@ async def demo_status():
             "demo": "/demo",
             "recommend": "/api/v1/recommend",
             "growth_decision": "/api/v1/growth/decision",
+            "growth_evaluate": "/api/v1/growth/evaluate",
             "participate": "/api/v1/activity/participate",
             "metrics": "/api/v1/metrics",
         },
@@ -155,6 +157,17 @@ async def growth_decision(request: RecommendationRequest):
     """返回用于增长决策的推荐摘要"""
     response = await supervisor.recommend(request)
     return response.growth_decision
+
+
+@app.post("/api/v1/growth/evaluate", response_model=dict[str, Any])
+async def growth_evaluate(request: RecommendationRequest):
+    """返回增长决策和确定性规则评测结果，用于离线验收和面试演示"""
+    response = await supervisor.recommend(request)
+    decision = response.growth_decision
+    return {
+        "decision": decision,
+        "evaluation": evaluate_growth_decision(decision),
+    }
 
 
 @app.post("/api/v1/recommend/graph")

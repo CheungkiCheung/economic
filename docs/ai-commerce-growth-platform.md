@@ -79,6 +79,19 @@ flowchart LR
 4. `RecommendationTracker` 统一写入 `FeatureStore`、`MetricsCollector` 和 `ABTestEngine`，并通过 dedupe key 避免重复曝光或重复点击污染指标。
 5. `/api/v1/metrics` 可以看到按实验组聚合的 `exposures / clicks / conversions / ctr / cvr`，用于面试时解释推荐效果评估。
 
+### Agent 决策评测链路
+
+1. `/api/v1/growth/evaluate` 会复用同一次推荐编排，返回 `decision + evaluation`，但不自动记录曝光，避免评测请求污染线上指标。
+2. `services.growth_evaluation.evaluate_growth_decision` 使用确定性规则评测增长决策，不依赖外部 LLM、数据库或 Java 服务。
+3. 评测重点不是“模型主观打分”，而是检查 AI 决策有没有违反业务约束：
+   - 推荐结果是否为空
+   - 推荐商品是否具备 `product_id`，能否做曝光、点击、转化归因
+   - 推荐商品是否还有库存
+   - 积分余额不可承受的商品是否被标记为风险
+   - `exchange_and_draw` 是否真的满足激励可用和剩余额度
+   - 是否带有 `experiment_group`，便于线上 AB 评估
+4. 这条链路适合秋招时回答“Agent 怎么评测”：离线用规则 eval 保证结构和业务约束，在线用 `exposures / clicks / conversions / ctr / cvr` 判断真实效果。
+
 ## 本地运行
 
 ### 1. 启动 Java `big-market`
@@ -124,6 +137,24 @@ curl -X POST http://127.0.0.1:8000/api/v1/growth/decision \
   }'
 ```
 
+### Agent 决策评测接口
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/growth/evaluate \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "user_id": "xiaofuge",
+    "scene": "activity_page",
+    "num_items": 3,
+    "channel": "c01",
+    "source": "s01",
+    "context": {
+      "recent_views": ["digital_accessories", "coupon"],
+      "recent_purchases": ["points_mall"]
+    }
+  }'
+```
+
 ### 写接口
 
 ```bash
@@ -150,7 +181,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/activity/participate \
 
 ```bash
 cd /Users/zhangqixiang/0_1WORK/AIITEM/economic
-PYTHONPYCACHEPREFIX=/tmp /tmp/economic-venv/bin/python -m pytest python/tests/test_demo_console.py python/tests/test_growth_decision.py python/tests/test_growth_decision_api.py python/tests/test_big_market_integration.py -q
+PYTHONPYCACHEPREFIX=/tmp /tmp/economic-venv/bin/python -m pytest python/tests -q
 ```
 
 ### Java
@@ -174,5 +205,6 @@ mvn -Dmaven.repo.local=/tmp/big-market-m2 -pl big-market-app -DskipTests=false -
 - 页面不是纯推荐 demo，而是完整体现了推荐、激励、执行和反馈刷新
 - 测试策略上，我把新增增长聚合接口做成低依赖单元测试，把原有需要中间件的活动链路归为集成测试，避免“本地跑不起来”的问题影响秋招演示可信度
 - 反馈归因上，我把读接口和埋点写入拆开，既保证推荐读取可重试，又能用曝光、点击、转化漏斗解释 Agent 决策是否有效
+- Agent 评测上，我先用确定性规则评测结构正确性和业务约束，再用线上漏斗指标验证实际效果，避免只说“用了 Agent”但无法证明输出质量
 
 这套讲法比单独讲推荐算法或者单独讲抽奖系统都更稳，也更容易 defend。
