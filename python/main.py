@@ -154,8 +154,6 @@ async def recommend(request: RecommendationRequest):
 async def growth_decision(request: RecommendationRequest):
     """返回用于增长决策的推荐摘要"""
     response = await supervisor.recommend(request)
-    _collect_metrics(response)
-    await _record_recommendation_exposure(response)
     return response.growth_decision
 
 
