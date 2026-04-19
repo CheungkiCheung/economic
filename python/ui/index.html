@@ -3,103 +3,71 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>AI + DDD 营销联调演示</title>
+    <title>AI 电商增长决策平台</title>
     <link rel="stylesheet" href="/demo-assets/styles.css" />
   </head>
-  <body>
+  <body class="activity-page">
     <div class="page-shell">
-      <header class="hero">
-        <div class="hero-copy">
-          <p class="eyebrow">AI Decision Layer · DDD Execution Core</p>
-          <h1>智能营销与抽奖闭环演示台</h1>
+      <header class="hero-shell">
+        <section class="hero-copy">
+          <p class="eyebrow">AI Commerce Growth Decision Platform</p>
+          <h1>AI 电商增长决策平台</h1>
           <p class="hero-text">
-            上层由 AI 负责画像、推荐和文案，下层由 big-market 负责积分、库存、兑换与抽奖执行。
-            页面会直接调用你本地已经跑起来的真实服务，适合用来做秋招项目展示和面试讲解。
+            把推荐、激励、参与执行和结果回流放在同一页里，让你能清楚讲出 AI 如何为活动增长做出下一步决策。
           </p>
+          <div class="hero-actions">
+            <button id="recommendButton" class="primary-button" type="button">刷新推荐</button>
+            <button id="resetButton" class="ghost-button" type="button">恢复默认用户</button>
+          </div>
           <div class="hero-badges">
             <span id="healthBadge" class="badge muted">检查服务中...</span>
-            <span class="badge">推荐接口：/api/v1/recommend</span>
-            <span class="badge">执行接口：/api/v1/activity/participate</span>
-          </div>
-        </div>
-        <div class="hero-panel">
-          <div class="metric-card">
-            <span class="metric-label">演示用户</span>
-            <strong id="activeUser">xfg</strong>
-          </div>
-          <div class="metric-card">
-            <span class="metric-label">活动</span>
-            <strong id="activeActivity">100401</strong>
-          </div>
-          <div class="metric-card">
-            <span class="metric-label">渠道 / 来源</span>
-            <strong id="activeChannel">c01 / s01</strong>
-          </div>
-        </div>
-      </header>
-
-      <section id="showcaseStrip" class="showcase-strip">
-        <article class="showcase-card">
-          <span class="showcase-kicker">在线状态</span>
-          <strong>等待推荐</strong>
-          <p>AI 服务与 DDD 服务已联通，准备读取真实活动数据。</p>
-        </article>
-        <article class="showcase-card">
-          <span class="showcase-kicker">读侧推荐</span>
-          <strong>待读取</strong>
-          <p>会读取当前活动、SKU、用户积分和参与额度。</p>
-        </article>
-        <article class="showcase-card">
-          <span class="showcase-kicker">写侧执行</span>
-          <strong>待参与</strong>
-          <p>点击商品后会真实执行积分兑换、活动预热和抽奖。</p>
-        </article>
-        <article class="showcase-card">
-          <span class="showcase-kicker">结果回流</span>
-          <strong>待刷新</strong>
-          <p>执行后会刷新推荐视图，展示余额和奖品变化。</p>
-        </article>
-      </section>
-
-      <main class="content-grid">
-        <section class="panel architecture-panel">
-          <div class="panel-head">
-            <h2>业务闭环</h2>
-            <span class="meta-text">面试时可以按这个顺序讲：读活动 -> AI 决策 -> DDD 执行 -> 结果回流</span>
-          </div>
-          <div id="flowTrack" class="flow-track">
-            <div class="flow-step active">
-              <span class="flow-index">01</span>
-              <strong>读取活动与 SKU</strong>
-              <p>从 big-market 获取活动、SKU、积分与额度。</p>
-            </div>
-            <div class="flow-step">
-              <span class="flow-index">02</span>
-              <strong>AI 画像与精排</strong>
-              <p>按偏好、约束和库存生成推荐候选。</p>
-            </div>
-            <div class="flow-step">
-              <span class="flow-index">03</span>
-              <strong>生成营销文案</strong>
-              <p>给当前用户输出个性化活动表达。</p>
-            </div>
-            <div class="flow-step">
-              <span class="flow-index">04</span>
-              <strong>兑换并抽奖</strong>
-              <p>由 DDD 执行积分、库存、抽奖与订单。</p>
-            </div>
-            <div class="flow-step">
-              <span class="flow-index">05</span>
-              <strong>结果回流刷新</strong>
-              <p>刷新推荐上下文，形成闭环效果。</p>
-            </div>
+            <span class="badge">真实活动执行</span>
+            <span class="badge">AI 个性化推荐</span>
           </div>
         </section>
 
-        <section class="panel control-panel">
+        <section class="hero-stage">
+          <div class="stage-card">
+            <div class="stage-header">
+              <div>
+                <span class="stage-label">增长活动</span>
+                <strong id="activeActivity">100401</strong>
+              </div>
+              <div>
+                <span class="stage-label">目标用户</span>
+                <strong id="activeUser">xfg</strong>
+              </div>
+            </div>
+            <div class="stage-visual">
+              <div class="stage-orbit orbit-a"></div>
+              <div class="stage-orbit orbit-b"></div>
+              <div class="stage-core">
+                <span>当前激励</span>
+                <strong id="heroQuotaValue">--</strong>
+                <small>剩余参与次数</small>
+              </div>
+            </div>
+            <div class="stage-footer">
+              <div class="stage-metric">
+                <span>积分余额</span>
+                <strong id="heroBalanceValue">--</strong>
+              </div>
+              <div class="stage-metric">
+                <span>渠道 / 来源</span>
+                <strong id="activeChannel">c01 / s01</strong>
+              </div>
+            </div>
+          </div>
+        </section>
+      </header>
+
+      <main class="activity-layout">
+        <section class="panel experience-panel">
           <div class="panel-head">
-            <h2>请求参数</h2>
-            <button id="resetButton" class="ghost-button" type="button">恢复演示参数</button>
+            <div>
+              <h2>体验设置</h2>
+              <p class="meta-text">保留真实联调能力，但默认收进一个轻量面板里，不打断产品感。</p>
+            </div>
           </div>
 
           <form id="recommendForm" class="form-grid">
@@ -108,8 +76,8 @@
               <input id="userId" name="userId" value="xfg" />
             </label>
             <label>
-              <span>场景</span>
-              <input id="scene" name="scene" value="activity_page" />
+              <span>活动 ID</span>
+              <input id="activityId" name="activityId" type="number" value="100401" />
             </label>
             <label>
               <span>渠道</span>
@@ -120,14 +88,13 @@
               <input id="source" name="source" value="s01" />
             </label>
             <label>
-              <span>活动 ID</span>
-              <input id="activityId" name="activityId" type="number" value="100401" />
+              <span>场景</span>
+              <input id="scene" name="scene" value="activity_page" />
             </label>
             <label>
               <span>推荐数量</span>
               <input id="numItems" name="numItems" type="number" min="1" max="10" value="3" />
             </label>
-
             <label class="wide">
               <span>最近浏览</span>
               <input id="recentViews" name="recentViews" value="digital_accessories,coupon" />
@@ -136,121 +103,136 @@
               <span>最近购买</span>
               <input id="recentPurchases" name="recentPurchases" value="points_mall" />
             </label>
-
-            <div class="wide action-row">
-              <button id="recommendButton" class="primary-button" type="submit">生成推荐</button>
-              <span id="requestHint" class="request-hint">会读取真实活动 SKU、积分余额和参与额度。</span>
-            </div>
           </form>
         </section>
 
-        <section class="panel summary-panel">
+        <section class="panel wallet-panel">
           <div class="panel-head">
-            <h2>业务上下文</h2>
+            <div>
+              <h2>增长决策上下文</h2>
+              <p class="meta-text">这里显示本次增长动作真正读取到的账户状态和执行余量。</p>
+            </div>
           </div>
-          <div id="summaryCards" class="summary-cards">
-            <div class="summary-card">
+          <div id="walletSummary" class="wallet-summary">
+            <div class="wallet-card">
               <span>积分余额</span>
               <strong>--</strong>
             </div>
-            <div class="summary-card">
+            <div class="wallet-card">
               <span>剩余额度</span>
               <strong>--</strong>
             </div>
-            <div class="summary-card">
-              <span>SKU 数量</span>
+            <div class="wallet-card">
+              <span>活动 SKU</span>
               <strong>--</strong>
             </div>
-            <div class="summary-card">
-              <span>实验组</span>
+            <div class="wallet-card">
+              <span>实验分组</span>
               <strong>--</strong>
             </div>
-          </div>
-          <div class="timeline-shell">
-            <div class="panel-head compact">
-              <h3>事件流</h3>
-            </div>
-            <ul id="eventFeed" class="event-feed"></ul>
           </div>
         </section>
 
-        <section class="panel intelligence-panel">
+        <section class="panel shelf-panel">
           <div class="panel-head">
-            <h2>项目解读</h2>
-            <span class="meta-text">把系统拆成 AI 决策层、DDD 执行层和效果闭环，讲起来会非常顺。</span>
-          </div>
-          <div class="insight-grid">
-            <article class="insight-board">
-              <h3>AI 决策层</h3>
-              <div id="aiBoard" class="insight-list">
-                <div class="insight-item">
-                  <span class="insight-kicker">用户画像</span>
-                  <strong>等待推荐</strong>
-                  <p>生成推荐后，这里会解释 AI 如何理解用户和排序商品。</p>
-                </div>
-              </div>
-            </article>
-            <article class="insight-board">
-              <h3>DDD 执行层</h3>
-              <div id="dddBoard" class="insight-list">
-                <div class="insight-item">
-                  <span class="insight-kicker">交易执行</span>
-                  <strong>等待参与</strong>
-                  <p>点击商品后，这里会展示 armory、兑换和抽奖的执行状态。</p>
-                </div>
-              </div>
-            </article>
-            <article class="insight-board">
-              <h3>业务效果</h3>
-              <div id="effectBoard" class="insight-list">
-                <div class="insight-item">
-                  <span class="insight-kicker">结果回流</span>
-                  <strong>等待闭环</strong>
-                  <p>执行后这里会显示积分变化、中奖结果和闭环状态。</p>
-                </div>
-              </div>
-            </article>
-          </div>
-        </section>
-
-        <section class="panel results-panel">
-          <div class="panel-head">
-            <h2>推荐结果</h2>
-            <span id="requestMeta" class="meta-text">先生成一次推荐</span>
+            <div>
+              <h2>AI 推荐权益</h2>
+              <p id="requestMeta" class="meta-text">加载推荐中...</p>
+            </div>
           </div>
           <div id="resultState" class="empty-state">
-            页面会展示推荐商品、个性化文案，以及每个商品对应的“兑换并抽奖”按钮。
+            页面会自动读取真实活动并生成推荐，你也可以手动刷新。
           </div>
           <div id="productGrid" class="product-grid"></div>
         </section>
 
-        <section class="panel execution-panel">
+        <section class="panel story-panel">
           <div class="panel-head">
-            <h2>执行结果</h2>
-            <span id="executionMeta" class="meta-text">等待参与活动</span>
+            <div>
+              <h2>AI 增长决策说明</h2>
+              <p class="meta-text">让页面像产品，同时还能自然讲出推荐、激励和参与闭环为什么这样设计。</p>
+            </div>
           </div>
-          <div id="participationState" class="empty-state">
-            点击任意推荐卡片上的按钮后，这里会显示兑换结果、抽奖结果和奖品信息。
+          <div id="campaignStory" class="story-grid">
+            <article class="story-card">
+              <span class="story-kicker">人群判断</span>
+              <strong>等待推荐</strong>
+              <p>生成推荐后，这里会解释用户为什么看到这组权益。</p>
+            </article>
           </div>
-          <div id="awardSpotlight" class="award-spotlight hidden"></div>
         </section>
 
-        <section class="panel raw-panel">
+        <section class="panel timeline-panel">
           <div class="panel-head">
-            <h2>原始响应</h2>
+            <div>
+              <h2>实时动态</h2>
+              <p class="meta-text">页面内所有事件都会按时间写入这里，适合边操作边讲解。</p>
+            </div>
           </div>
-          <div class="raw-grid">
+          <ul id="eventFeed" class="event-feed"></ul>
+        </section>
+
+        <section class="panel recap-panel">
+          <div class="panel-head">
             <div>
-              <h3>Recommend JSON</h3>
-              <pre id="recommendJson" class="code-block">暂无数据</pre>
+              <h2>本次抽奖结果</h2>
+              <p id="executionMeta" class="meta-text">等待用户从商品卡进入抽奖</p>
             </div>
-            <div>
-              <h3>Participate JSON</h3>
-              <pre id="participateJson" class="code-block">暂无数据</pre>
-            </div>
+          </div>
+          <div id="resultRecap" class="empty-state">
+            点击任意推荐卡片上的“立即抽奖”，会先弹出商品优先型抽奖层，再执行真实积分兑换与抽奖。
           </div>
         </section>
       </main>
+    </div>
+
+    <div id="drawModal" class="draw-modal hidden" aria-hidden="true">
+      <div class="draw-backdrop" data-close-draw="true"></div>
+      <section class="draw-dialog" aria-modal="true" role="dialog" aria-labelledby="drawProductName">
+        <button id="drawCloseButton" class="draw-close" type="button" aria-label="关闭抽奖弹层">
+          ×
+        </button>
+
+        <div class="draw-grid">
+          <div class="draw-product-pane">
+            <p class="eyebrow light">本次权益</p>
+            <h2 id="drawProductName">选择一项权益</h2>
+            <p id="drawProductCopy" class="draw-copy">从推荐商品卡进入后，这里会展示商品信息、积分消耗和当前活动上下文。</p>
+            <div id="drawProductTags" class="tag-row"></div>
+            <div class="draw-metrics">
+              <div class="draw-metric-card">
+                <span>本次消耗</span>
+                <strong id="drawProductPrice">--</strong>
+              </div>
+              <div class="draw-metric-card">
+                <span>当前积分</span>
+                <strong id="drawBalanceValue">--</strong>
+              </div>
+              <div class="draw-metric-card">
+                <span>剩余次数</span>
+                <strong id="drawQuotaValue">--</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="draw-stage-pane">
+            <p class="eyebrow light">抽奖舞台</p>
+            <div id="drawStage" class="draw-stage">
+              <div class="draw-stage-track">
+                <div class="draw-chip">活动次数</div>
+                <div class="draw-chip active">积分加赠</div>
+                <div class="draw-chip">优惠券</div>
+                <div class="draw-chip">谢谢参与</div>
+              </div>
+            </div>
+            <p id="drawStageHint" class="draw-stage-hint">确认后将直接调用真实参与接口，并在完成后刷新会场数据。</p>
+            <button id="drawConfirmButton" class="primary-button draw-confirm" type="button">
+              确认兑换并抽奖
+            </button>
+            <div id="drawResultPanel" class="draw-result-panel hidden"></div>
+          </div>
+        </div>
+      </section>
     </div>
 
     <script src="/demo-assets/app.js" defer></script>

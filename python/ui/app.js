@@ -10,11 +10,16 @@ let defaults = {
 };
 
 const state = {
-  recommendation: null,
+  growthDecision: null,
   participation: null,
   lastExecution: null,
   lastInput: null,
   demoStatus: null,
+  selectedProductId: null,
+  modalOpen: false,
+  modalExecution: null,
+  isDrawing: false,
+  drawError: "",
 };
 
 const elements = {
@@ -24,22 +29,29 @@ const elements = {
   resultState: document.getElementById("resultState"),
   productGrid: document.getElementById("productGrid"),
   requestMeta: document.getElementById("requestMeta"),
+  resultRecap: document.getElementById("resultRecap"),
   executionMeta: document.getElementById("executionMeta"),
-  participationState: document.getElementById("participationState"),
-  awardSpotlight: document.getElementById("awardSpotlight"),
-  recommendJson: document.getElementById("recommendJson"),
-  participateJson: document.getElementById("participateJson"),
+  walletSummary: document.getElementById("walletSummary"),
+  campaignStory: document.getElementById("campaignStory"),
   eventFeed: document.getElementById("eventFeed"),
-  summaryCards: document.getElementById("summaryCards"),
   healthBadge: document.getElementById("healthBadge"),
   activeUser: document.getElementById("activeUser"),
   activeActivity: document.getElementById("activeActivity"),
   activeChannel: document.getElementById("activeChannel"),
-  showcaseStrip: document.getElementById("showcaseStrip"),
-  flowTrack: document.getElementById("flowTrack"),
-  aiBoard: document.getElementById("aiBoard"),
-  dddBoard: document.getElementById("dddBoard"),
-  effectBoard: document.getElementById("effectBoard"),
+  heroBalanceValue: document.getElementById("heroBalanceValue"),
+  heroQuotaValue: document.getElementById("heroQuotaValue"),
+  drawModal: document.getElementById("drawModal"),
+  drawCloseButton: document.getElementById("drawCloseButton"),
+  drawProductName: document.getElementById("drawProductName"),
+  drawProductCopy: document.getElementById("drawProductCopy"),
+  drawProductTags: document.getElementById("drawProductTags"),
+  drawProductPrice: document.getElementById("drawProductPrice"),
+  drawBalanceValue: document.getElementById("drawBalanceValue"),
+  drawQuotaValue: document.getElementById("drawQuotaValue"),
+  drawStage: document.getElementById("drawStage"),
+  drawStageHint: document.getElementById("drawStageHint"),
+  drawConfirmButton: document.getElementById("drawConfirmButton"),
+  drawResultPanel: document.getElementById("drawResultPanel"),
 };
 
 const numberFormatter = new Intl.NumberFormat("zh-CN", {
@@ -77,18 +89,6 @@ function normalizeDemoDefaults(apiDefaults = {}) {
   };
 }
 
-function applyDemoStatus(status) {
-  state.demoStatus = status;
-  defaults = normalizeDemoDefaults(status.defaults || {});
-  resetForm();
-
-  const bigMarket = status.big_market || {};
-  elements.healthBadge.textContent = bigMarket.enabled
-    ? `AI 服务在线 · big-market: ${bigMarket.base_url}/api/${bigMarket.api_version}`
-    : "AI 服务在线 · big-market 已关闭，使用本地推荐回退";
-  elements.healthBadge.classList.remove("muted");
-}
-
 function formatMetric(value) {
   if (value === null || value === undefined || value === "") {
     return "--";
@@ -105,6 +105,18 @@ function formatDelta(delta) {
   }
   const prefix = delta > 0 ? "+" : "";
   return `${prefix}${numberFormatter.format(delta)}`;
+}
+
+function applyDemoStatus(status) {
+  state.demoStatus = status;
+  defaults = normalizeDemoDefaults(status.defaults || {});
+  resetForm();
+
+  const bigMarket = status.big_market || {};
+  elements.healthBadge.textContent = bigMarket.enabled
+    ? `big-market: ${bigMarket.base_url}/api/${bigMarket.api_version} · 已连接`
+    : "big-market: 已关闭，当前为本地兜底模式";
+  elements.healthBadge.classList.toggle("muted", !bigMarket.enabled);
 }
 
 function readFormValues() {
@@ -148,164 +160,115 @@ function syncHero() {
 function appendEvent(message) {
   const item = document.createElement("li");
   const now = new Date().toLocaleTimeString("zh-CN", { hour12: false });
-  item.innerHTML = `<strong>${now}</strong> · ${escapeHtml(message)}`;
+  item.innerHTML = `<strong>${now}</strong><span>${escapeHtml(message)}</span>`;
   elements.eventFeed.prepend(item);
-  while (elements.eventFeed.children.length > 8) {
+  while (elements.eventFeed.children.length > 10) {
     elements.eventFeed.removeChild(elements.eventFeed.lastChild);
   }
 }
 
-function setLoading(isLoading, text = "生成推荐") {
+function setRecommendLoading(isLoading) {
   elements.recommendButton.disabled = isLoading;
-  elements.recommendButton.textContent = isLoading ? text : "生成推荐";
+  elements.recommendButton.textContent = isLoading ? "刷新中..." : "刷新推荐";
+}
+
+function setDrawLoading(isLoading) {
+  state.isDrawing = isLoading;
+  elements.drawConfirmButton.disabled = isLoading;
+  elements.drawConfirmButton.textContent = isLoading ? "抽奖中..." : "确认兑换并抽奖";
 }
 
 function deriveAudienceProfile(recommendation, input) {
   const views = input?.context?.recent_views || [];
   const purchases = input?.context?.recent_purchases || [];
-  const prices = (recommendation?.products || []).map((item) => item.price);
-  const minPrice = prices.length ? Math.min(...prices) : 0;
-  const maxPrice = prices.length ? Math.max(...prices) : 0;
   const balance = recommendation?.business_context?.credit_balance ?? 0;
   const quota = recommendation?.business_context?.remaining_quota ?? 0;
 
   if (!recommendation?.products?.length || quota <= 0) {
     return {
-      label: "无效触达人群",
-      detail: "当前用户暂无可执行活动额度，系统会避免强推高成本活动。",
+      label: "观望人群",
+      detail: "当前活动额度偏紧，页面会优先保留低门槛权益，避免无效打扰。",
     };
   }
 
-  if (balance < minPrice) {
+  if (views.some((item) => /coupon|digital|points/i.test(item)) || purchases.some((item) => /mall|points/i.test(item))) {
     return {
-      label: "受约束高意向人群",
-      detail: "用户对活动有兴趣，但积分不足，适合先做积分召回或低门槛导流。",
+      label: "活动敏感人群",
+      detail: "最近浏览和购买都对积分玩法有反应，适合直接推进低门槛抽奖。",
     };
   }
 
-  if (views.some((item) => /coupon|points|digital/i.test(item)) || purchases.some((item) => /points|mall/i.test(item))) {
-    return {
-      label: "可说服人群",
-      detail: "最近行为对积分与活动敏感，适合优先推低门槛 SKU 和直接参与文案。",
-    };
-  }
-
-  if (balance >= maxPrice * 2 && quota >= 3) {
+  if (balance >= 100 && quota >= 3) {
     return {
       label: "高潜转化人群",
-      detail: "账户资源充足，可承接更高价值权益和连续活动参与。",
+      detail: "账户资源充足，可以承接多次参与和更高价值权益。",
     };
   }
 
   return {
-    label: "活动浏览人群",
-    detail: "先用低门槛活动验证点击和参与，再逐步抬高转化目标。",
+    label: "浏览转化人群",
+    detail: "先用可兑换且库存稳定的权益建立第一次参与，再继续放大活动转化。",
   };
 }
 
-function buildInsightItem(title, value, detail, tone = "") {
+function getDecisionItems() {
+  return state.growthDecision?.recommended_items || [];
+}
+
+function getDecisionContext() {
+  return state.growthDecision?.explanation?.business_context || {};
+}
+
+function getDecisionCopies() {
+  return state.growthDecision?.explanation?.marketing_copies || [];
+}
+
+function buildStoryCard(title, value, detail, tone = "") {
   return `
-    <div class="insight-item ${tone}">
-      <span class="insight-kicker">${escapeHtml(title)}</span>
+    <article class="story-card ${tone}">
+      <span class="story-kicker">${escapeHtml(title)}</span>
       <strong>${escapeHtml(value)}</strong>
       <p>${escapeHtml(detail)}</p>
-    </div>
+    </article>
   `;
 }
 
-function renderSummary(response) {
-  const context = response?.business_context || {};
+function getSelectedProduct() {
+  return getDecisionItems().find((item) => item.product_id === state.selectedProductId) || null;
+}
+
+function renderHeroMetrics() {
+  syncHero();
+  const incentive = state.growthDecision?.incentive_offer || {};
+  const nextAction = state.growthDecision?.next_action || {};
+  elements.heroBalanceValue.textContent = formatMetric(incentive.credit_balance);
+  elements.heroQuotaValue.textContent = formatMetric(incentive.remaining_quota);
+  elements.healthBadge.textContent = nextAction.label
+    ? `${elements.healthBadge.textContent.split(" · ")[0]} · ${nextAction.label}`
+    : elements.healthBadge.textContent;
+}
+
+function renderWallet() {
+  const context = getDecisionContext();
+  const summary = state.growthDecision?.summary || {};
+  const beforeBalance = state.lastExecution?.beforeRecommendation?.business_context?.credit_balance;
+  const afterBalance = state.lastExecution?.afterRecommendation?.business_context?.credit_balance;
+  const delta = state.lastExecution ? (afterBalance ?? 0) - (beforeBalance ?? 0) : null;
+  const segments = summary.user_segments?.length ? summary.user_segments.join(" / ") : "待识别";
+
   const cards = [
-    ["积分余额", formatMetric(context.credit_balance)],
-    ["剩余额度", formatMetric(context.remaining_quota)],
-    ["SKU 数量", formatMetric(context.sku_count)],
-    ["实验组", response?.experiment_group ?? "--"],
+    ["积分余额", formatMetric(context.credit_balance), "实时活动账户余额"],
+    ["剩余次数", formatMetric(state.growthDecision?.incentive_offer?.remaining_quota), "本次活动还能参与多少次"],
+    ["活动 SKU", formatMetric(context.sku_count), "当前活动可兑换权益数"],
+    ["用户分层", segments, state.lastExecution ? "结果已刷新，可继续观察人群变化" : `实验组 ${summary.experiment_group || "--"}`],
   ];
 
-  elements.summaryCards.innerHTML = cards
+  elements.walletSummary.innerHTML = cards
     .map(
-      ([label, value]) => `
-        <div class="summary-card">
+      ([label, value, detail]) => `
+        <div class="wallet-card">
           <span>${escapeHtml(label)}</span>
           <strong>${escapeHtml(value)}</strong>
-        </div>
-      `,
-    )
-    .join("");
-}
-
-function renderShowcase() {
-  const recommendation = state.recommendation;
-  const participation = state.participation;
-  const effect = state.lastExecution;
-  const context = recommendation?.business_context || {};
-  const balance = context.credit_balance;
-  const afterBalance = effect?.afterRecommendation?.business_context?.credit_balance;
-  const beforeBalance = effect?.beforeRecommendation?.business_context?.credit_balance;
-
-  const cards = [
-    {
-      kicker: "在线状态",
-      value: recommendation ? "联调完成" : "等待推荐",
-      detail: recommendation
-        ? `AI 与 DDD 均在线，当前使用 request_id ${recommendation.request_id.slice(0, 8)}...`
-        : "AI 服务与 DDD 服务已联通，准备读取真实活动数据。",
-    },
-    {
-      kicker: "读侧推荐",
-      value: recommendation ? `${context.sku_count || 0} 个真实 SKU` : "待读取",
-      detail: recommendation
-        ? `活动 ${context.activity_id} 已读取，积分余额 ${formatMetric(balance)}，剩余额度 ${formatMetric(context.remaining_quota)}。`
-        : "会读取当前活动、SKU、用户积分和参与额度。",
-    },
-    {
-      kicker: "写侧执行",
-      value: participation ? "已执行" : "待参与",
-      detail: participation
-        ? `armory=${participation.business_context?.armory_ready ? "true" : "false"}，exchange=${participation.exchange_success}，draw=${participation.draw_success}。`
-        : "点击商品后会真实执行积分兑换、活动预热和抽奖。",
-    },
-    {
-      kicker: "结果回流",
-      value: effect ? formatDelta((afterBalance ?? 0) - (beforeBalance ?? 0)) : "待刷新",
-      detail: effect
-        ? `参与后余额从 ${formatMetric(beforeBalance)} 变为 ${formatMetric(afterBalance)}，页面已刷新展示最新上下文。`
-        : "执行后会刷新推荐视图，展示余额和奖品变化。",
-    },
-  ];
-
-  elements.showcaseStrip.innerHTML = cards
-    .map(
-      (card) => `
-        <article class="showcase-card">
-          <span class="showcase-kicker">${escapeHtml(card.kicker)}</span>
-          <strong>${escapeHtml(card.value)}</strong>
-          <p>${escapeHtml(card.detail)}</p>
-        </article>
-      `,
-    )
-    .join("");
-}
-
-function renderFlow() {
-  const hasRecommendation = Boolean(state.recommendation);
-  const hasParticipation = Boolean(state.participation);
-  const activeCount = hasParticipation ? 5 : hasRecommendation ? 3 : 1;
-
-  const steps = [
-    ["01", "读取活动与 SKU", "从 big-market 获取活动、SKU、积分与额度。"],
-    ["02", "AI 画像与精排", "按偏好、约束和库存生成推荐候选。"],
-    ["03", "生成营销文案", "给当前用户输出个性化活动表达。"],
-    ["04", "兑换并抽奖", "由 DDD 执行积分、库存、抽奖与订单。"],
-    ["05", "结果回流刷新", "刷新推荐上下文，形成闭环效果。"],
-  ];
-
-  elements.flowTrack.innerHTML = steps
-    .map(
-      ([index, title, detail], stepIndex) => `
-        <div class="flow-step ${stepIndex < activeCount ? "active" : ""}">
-          <span class="flow-index">${index}</span>
-          <strong>${escapeHtml(title)}</strong>
           <p>${escapeHtml(detail)}</p>
         </div>
       `,
@@ -313,236 +276,219 @@ function renderFlow() {
     .join("");
 }
 
-function renderBoards() {
-  const recommendation = state.recommendation;
-  const participation = state.participation;
-  const effect = state.lastExecution;
-  const input = state.lastInput || readFormValues();
-
-  if (!recommendation) {
-    elements.aiBoard.innerHTML = buildInsightItem("用户画像", "等待推荐", "生成推荐后，这里会解释 AI 如何理解用户和排序商品。");
-    elements.dddBoard.innerHTML = buildInsightItem("交易执行", "等待参与", "点击商品后，这里会展示 armory、兑换和抽奖的执行状态。");
-    elements.effectBoard.innerHTML = buildInsightItem("结果回流", "等待闭环", "执行后这里会显示积分变化、中奖结果和闭环状态。");
+function renderStory() {
+  if (!state.growthDecision) {
+    elements.campaignStory.innerHTML = buildStoryCard(
+      "增长决策",
+      "等待推荐",
+      "系统会根据活动、积分余额、可参与次数和最近行为生成下一步增长动作。",
+    );
     return;
   }
 
-  const prices = recommendation.products.map((item) => item.price);
-  const minPrice = prices.length ? Math.min(...prices) : 0;
-  const maxPrice = prices.length ? Math.max(...prices) : 0;
+  const recommendation = {
+    products: getDecisionItems(),
+    business_context: getDecisionContext(),
+  };
+  const input = state.lastInput || readFormValues();
   const audience = deriveAudienceProfile(recommendation, input);
-  const context = recommendation.business_context || {};
-  const copyCount = recommendation.marketing_copies?.length || 0;
-  const beforeBalance = effect?.beforeRecommendation?.business_context?.credit_balance;
-  const afterBalance = effect?.afterRecommendation?.business_context?.credit_balance;
-  const balanceDelta = effect ? (afterBalance ?? 0) - (beforeBalance ?? 0) : null;
+  const context = getDecisionContext();
+  const topProduct = getDecisionItems()[0];
+  const summary = state.growthDecision.summary || {};
+  const nextAction = state.growthDecision.next_action || {};
+  const segments = summary.user_segments?.length ? summary.user_segments.join(" / ") : "待识别";
 
-  elements.aiBoard.innerHTML = [
-    buildInsightItem("人群判断", audience.label, audience.detail, "tone-warm"),
-    buildInsightItem(
-      "重排策略",
-      `可兑换 > 可参与 > 库存健康`,
-      `当前价格带 ${formatMetric(minPrice)} - ${formatMetric(maxPrice)}，优先推荐低门槛且库存稳定的 SKU。`,
+  elements.campaignStory.innerHTML = [
+    buildStoryCard("人群判断", audience.label, `${audience.detail} 当前分层：${segments}。`, "tone-warm"),
+    buildStoryCard(
+      "下一步动作",
+      nextAction.label || "查看推荐详情",
+      `AI 会结合剩余激励次数 ${formatMetric(state.growthDecision.incentive_offer?.remaining_quota)} 和真实库存，决定是立即推进参与还是继续浏览。`,
       "tone-emerald",
     ),
-    buildInsightItem(
-      "文案策略",
-      `${copyCount} 条个性化文案`,
-      `当前实验组 ${recommendation.experiment_group}，文案会围绕“立刻参与、低门槛、真实活动”来表达。`,
-    ),
-    buildInsightItem(
-      "画像依据",
-      `${(input.context?.recent_views || []).length} 个浏览信号`,
-      `最近浏览：${(input.context?.recent_views || []).join(" / ") || "无"}；最近购买：${(input.context?.recent_purchases || []).join(" / ") || "无"}。`,
-    ),
-  ].join("");
-
-  elements.dddBoard.innerHTML = [
-    buildInsightItem(
-      "活动读取",
-      `活动 ${context.activity_id}`,
-      `渠道 ${context.channel}，来源 ${context.source}，当前活动下共有 ${formatMetric(context.sku_count)} 个 SKU。`,
-      "tone-emerald",
-    ),
-    buildInsightItem(
-      "账户约束",
-      `积分 ${formatMetric(context.credit_balance)} / 额度 ${formatMetric(context.remaining_quota)}`,
-      "AI 在推荐时已经读取这些约束，因此不会把明显不可执行的动作排到最前面。",
-    ),
-    buildInsightItem(
-      "写侧执行",
-      participation ? "已触发 DDD 执行" : "等待用户动作",
-      participation
-        ? `armory=${participation.business_context?.armory_ready ? "true" : "false"}，exchange=${participation.exchange_success}，draw=${participation.draw_success}。`
-        : "点击“兑换并抽奖”后，会进入积分扣减、抽奖和订单落库的确定性链路。",
-      participation ? "tone-warm" : "",
-    ),
-    buildInsightItem(
-      "奖品结果",
-      participation?.award?.award_title || "暂无奖品",
-      participation
-        ? `奖品 ID ${participation.award?.award_id ?? "--"}，奖位索引 ${participation.award?.award_index ?? "--"}。`
-        : "完成一次真实参与后，这里会直接显示中奖内容。",
-    ),
-  ].join("");
-
-  elements.effectBoard.innerHTML = [
-    buildInsightItem(
-      "余额变化",
-      effect ? formatDelta(balanceDelta) : "待执行",
-      effect
-        ? `参与前 ${formatMetric(beforeBalance)}，参与后 ${formatMetric(afterBalance)}，已经形成真实结果回流。`
-        : "完成一次参与后，这里会展示积分或奖励带来的余额变化。",
-      effect && balanceDelta >= 0 ? "tone-gold" : "",
-    ),
-    buildInsightItem(
-      "闭环状态",
-      participation ? "推荐 -> 执行 -> 刷新 已完成" : "推荐已完成",
-      participation
-        ? "页面已经自动刷新推荐结果，最新业务上下文和推荐排序会直接反映执行后的真实状态。"
-        : "当前已完成读侧推荐，下一步点击商品即可进入写侧执行。",
-    ),
-    buildInsightItem(
-      "奖品沉淀",
-      participation?.award?.award_title || "待抽奖",
-      participation
-        ? "这部分结果已经落到 DDD 的中奖记录表，可以继续向特征库回流做下一轮推荐。"
-        : "完成参与后，这里会显示真实奖品和业务价值说明。",
-      participation ? "tone-warm" : "",
-    ),
-    buildInsightItem(
-      "面试话术",
-      "AI 决策 + DDD 交易",
-      "你可以直接讲：AI 负责读侧画像、精排和文案，DDD 负责强一致执行与结果落库。",
+    buildStoryCard(
+      "主推权益",
+      topProduct ? topProduct.name : "暂无权益",
+      topProduct
+        ? `当前首推 ${topProduct.sku ? `SKU-${topProduct.sku}` : topProduct.product_id}，实验组 ${summary.experiment_group || "--"}，点击后会直接拉起抽奖弹层。`
+        : "推荐完成后，这里会显示当前最值得引导参与的一项权益。",
+      "tone-gold",
     ),
   ].join("");
 }
 
-function renderProducts(response) {
-  const copies = new Map((response.marketing_copies || []).map((item) => [item.product_id, item.copy]));
-
-  if (!response.products?.length) {
-    elements.resultState.textContent = "当前没有返回可参与的商品。";
+function renderProducts() {
+  const products = getDecisionItems();
+  const context = getDecisionContext();
+  if (!products.length) {
+    elements.resultState.textContent = "当前没有可展示的权益。";
     elements.productGrid.innerHTML = "";
+    elements.requestMeta.textContent = "等待推荐";
     return;
   }
 
+  const copies = new Map(getDecisionCopies().map((item) => [item.product_id, item.copy || item.title]));
+  const summary = state.growthDecision?.summary || {};
+
   elements.resultState.textContent = "";
-  elements.productGrid.innerHTML = response.products
-    .map((product) => {
-      const stock = product.metadata?.total_stock ?? product.stock ?? "--";
-      const quota = product.metadata?.quota_available ?? "--";
-      const copy = copies.get(product.product_id) || "暂无文案";
+  elements.requestMeta.textContent = `活动 ${context.activity_id} · 返回 ${products.length} 个真实 SKU · request_id ${summary.request_id || "--"}`;
+  elements.productGrid.innerHTML = products
+    .map((product, index) => {
+      const copy = copies.get(product.product_id) || "这项权益正在等你参与。";
+      const quota = product.metadata?.quota_available ?? state.growthDecision?.incentive_offer?.remaining_quota;
+      const affordable = product.metadata?.credit_affordable !== false;
+
       return `
-        <article class="product-card">
-          <div class="product-top">
-            <div>
-              <h3 class="product-name">${escapeHtml(product.name)}</h3>
-              <p class="product-description">${escapeHtml(product.description || "活动商品推荐")}</p>
-            </div>
-            <div class="product-price">${escapeHtml(formatMetric(product.price))}</div>
+        <article class="product-card ${index === 0 ? "featured" : ""}">
+          <div class="product-cover product-cover-${(index % 3) + 1}">
+            <span class="product-rank">${index === 0 ? "Top Pick" : `No.${index + 1}`}</span>
+            <strong>${escapeHtml(product.name)}</strong>
+            <small>${escapeHtml(product.category || "活动权益")}</small>
           </div>
-          <div class="tag-row">
-            ${(product.tags || []).map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join("")}
+          <div class="product-body">
+            <div class="product-headline">
+              <div>
+                <h3 class="product-name">${escapeHtml(product.name)}</h3>
+                <p class="product-description">${escapeHtml(product.description || "活动商品推荐")}</p>
+              </div>
+              <div class="product-price">${escapeHtml(formatMetric(product.price))}</div>
+            </div>
+            <p class="product-copy">${escapeHtml(copy)}</p>
+            <div class="tag-row">
+              ${(product.tags || []).map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join("")}
+              <span class="tag subtle">${affordable ? "积分充足" : "积分不足"}</span>
+            </div>
+            <div class="product-meta">
+              <div class="meta-block">
+                <span>SKU</span>
+                <strong>${escapeHtml(product.sku ?? "--")}</strong>
+              </div>
+              <div class="meta-block">
+                <span>剩余额度</span>
+                <strong>${escapeHtml(formatMetric(quota))}</strong>
+              </div>
+              <div class="meta-block">
+                <span>库存</span>
+                <strong>${escapeHtml(formatMetric(product.stock))}</strong>
+              </div>
+              <div class="meta-block">
+                <span>活动</span>
+                <strong>${escapeHtml(product.activity_id ?? "--")}</strong>
+              </div>
+            </div>
+            <button class="product-button" type="button" data-product-id="${escapeHtml(product.product_id)}">
+              立即抽奖
+            </button>
           </div>
-          <p class="product-copy">${escapeHtml(copy)}</p>
-          <div class="product-meta">
-            <div class="meta-block">
-              <span>SKU</span>
-              <strong>${escapeHtml(product.sku ?? "--")}</strong>
-            </div>
-            <div class="meta-block">
-              <span>活动 ID</span>
-              <strong>${escapeHtml(product.activity_id ?? "--")}</strong>
-            </div>
-            <div class="meta-block">
-              <span>库存</span>
-              <strong>${escapeHtml(formatMetric(product.stock))} / ${escapeHtml(formatMetric(stock))}</strong>
-            </div>
-            <div class="meta-block">
-              <span>额度</span>
-              <strong>${escapeHtml(formatMetric(quota))}</strong>
-            </div>
-          </div>
-          <button
-            class="product-button"
-            type="button"
-            data-product-id="${escapeHtml(product.product_id)}"
-            data-sku="${escapeHtml(product.sku ?? "")}"
-            data-activity-id="${escapeHtml(product.activity_id ?? "")}"
-          >
-            兑换并抽奖
-          </button>
         </article>
       `;
     })
     .join("");
 
   elements.productGrid.querySelectorAll(".product-button").forEach((button) => {
-    button.addEventListener("click", () => participate(button.dataset.productId));
+    button.addEventListener("click", () => openDrawModal(button.dataset.productId));
   });
 }
 
-function renderExecutionPanel() {
+function renderRecap() {
   const response = state.participation;
   if (!response) {
-    elements.executionMeta.textContent = "等待参与活动";
-    elements.participationState.textContent = "点击任意推荐卡片上的按钮后，这里会显示兑换结果、抽奖结果和奖品信息。";
-    elements.awardSpotlight.classList.add("hidden");
+    elements.executionMeta.textContent = "等待用户从商品卡进入抽奖";
+    elements.resultRecap.textContent = "点击任意推荐商品后，会先弹出抽奖层，再完成真实兑换和抽奖。";
     return;
   }
 
-  elements.executionMeta.textContent = `request_id: ${response.request_id || "--"} · 执行成功`;
-  elements.participationState.innerHTML = `
-    <span class="status-inline">兑换和抽奖已执行</span>
-    <p>sku=${escapeHtml(response.sku)}，armory_ready=${response.business_context?.armory_ready ? "true" : "false"}，exchange_success=${escapeHtml(response.exchange_success)}，draw_success=${escapeHtml(response.draw_success)}</p>
-  `;
+  const beforeBalance = state.lastExecution?.beforeRecommendation?.business_context?.credit_balance;
+  const afterBalance = state.lastExecution?.afterRecommendation?.business_context?.credit_balance;
+  const delta = state.lastExecution ? (afterBalance ?? 0) - (beforeBalance ?? 0) : null;
 
-  if (response.award) {
-    elements.awardSpotlight.classList.remove("hidden");
-    elements.awardSpotlight.innerHTML = `
-      <h3>中奖结果</h3>
-      <div class="award-grid">
-        <div>
-          <span>奖品名称</span>
-          <strong>${escapeHtml(response.award.award_title || "未命名奖品")}</strong>
-        </div>
-        <div>
-          <span>奖品 ID</span>
-          <strong>${escapeHtml(response.award.award_id ?? "--")}</strong>
-        </div>
-        <div>
-          <span>奖位索引</span>
-          <strong>${escapeHtml(response.award.award_index ?? "--")}</strong>
-        </div>
+  elements.executionMeta.textContent = `request_id: ${response.request_id || "--"} · 已完成真实抽奖`;
+  elements.resultRecap.innerHTML = `
+    <div class="recap-grid">
+      <div class="recap-card success">
+        <span>奖品结果</span>
+        <strong>${escapeHtml(response.award?.award_title || "暂无奖品")}</strong>
+        <p>奖品 ID：${escapeHtml(response.award?.award_id ?? "--")} · 奖位：${escapeHtml(response.award?.award_index ?? "--")}</p>
       </div>
-    `;
-  } else {
-    elements.awardSpotlight.classList.add("hidden");
-  }
+      <div class="recap-card">
+        <span>执行链路</span>
+        <strong>${response.exchange_success && response.draw_success ? "兑换 + 抽奖完成" : "部分完成"}</strong>
+        <p>armory=${response.business_context?.armory_ready ? "true" : "false"}，exchange=${response.exchange_success}，draw=${response.draw_success}</p>
+      </div>
+      <div class="recap-card">
+        <span>账户变化</span>
+        <strong>${escapeHtml(formatDelta(delta))}</strong>
+        <p>参与前 ${escapeHtml(formatMetric(beforeBalance))}，参与后 ${escapeHtml(formatMetric(afterBalance))}</p>
+      </div>
+    </div>
+  `;
 }
 
-function renderRawPayloads() {
-  elements.recommendJson.textContent = state.recommendation ? JSON.stringify(state.recommendation, null, 2) : "暂无数据";
-  elements.participateJson.textContent = state.participation ? JSON.stringify(state.participation, null, 2) : "暂无数据";
+function buildDrawResultMarkup(participation) {
+  const beforeBalance = state.lastExecution?.beforeRecommendation?.business_context?.credit_balance;
+  const afterBalance = state.lastExecution?.afterRecommendation?.business_context?.credit_balance;
+  const delta = state.lastExecution ? (afterBalance ?? 0) - (beforeBalance ?? 0) : null;
+
+  return `
+    <div class="draw-result-copy">
+      <span class="story-kicker">抽奖完成</span>
+      <strong>${escapeHtml(participation.award?.award_title || "本次未命中奖品")}</strong>
+      <p>奖品 ID：${escapeHtml(participation.award?.award_id ?? "--")}，奖位索引：${escapeHtml(participation.award?.award_index ?? "--")}。</p>
+      <p>账户变化：${escapeHtml(formatDelta(delta))}，会场数据已经自动刷新。</p>
+    </div>
+  `;
+}
+
+function renderDrawModal() {
+  const product = getSelectedProduct();
+  const context = getDecisionContext();
+  const copyMap = new Map(getDecisionCopies().map((item) => [item.product_id, item.copy || item.title]));
+
+  if (!state.modalOpen || !product) {
+    elements.drawModal.classList.add("hidden");
+    elements.drawModal.setAttribute("aria-hidden", "true");
+    document.body.classList.remove("modal-open");
+    return;
+  }
+
+  elements.drawModal.classList.remove("hidden");
+  elements.drawModal.setAttribute("aria-hidden", "false");
+  document.body.classList.add("modal-open");
+
+  elements.drawProductName.textContent = product.name;
+  elements.drawProductCopy.textContent = copyMap.get(product.product_id) || product.description || "点击确认后会进入真实活动抽奖。";
+  elements.drawProductPrice.textContent = `${formatMetric(product.price)} 积分`;
+  elements.drawBalanceValue.textContent = formatMetric(context.credit_balance);
+  elements.drawQuotaValue.textContent = formatMetric(context.remaining_quota);
+  elements.drawProductTags.innerHTML = (product.tags || [])
+    .map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`)
+    .join("");
+  elements.drawStage.classList.toggle("is-drawing", state.isDrawing);
+
+  if (state.drawError) {
+    elements.drawStageHint.textContent = state.drawError;
+  } else if (state.modalExecution) {
+    elements.drawStageHint.textContent = "本次真实抽奖已经完成，你可以关闭弹层继续体验。";
+  } else {
+    elements.drawStageHint.textContent = "确认后将调用真实参与接口，并把结果直接回流到会场。";
+  }
+
+  if (state.modalExecution) {
+    elements.drawResultPanel.classList.remove("hidden");
+    elements.drawResultPanel.innerHTML = buildDrawResultMarkup(state.modalExecution);
+  } else {
+    elements.drawResultPanel.classList.add("hidden");
+    elements.drawResultPanel.innerHTML = "";
+  }
 }
 
 function renderAll() {
-  renderShowcase();
-  renderFlow();
-  renderBoards();
-  renderSummary(state.recommendation);
-
-  if (state.recommendation) {
-    elements.requestMeta.textContent = `request_id: ${state.recommendation.request_id} · latency: ${state.recommendation.total_latency_ms.toFixed(1)}ms`;
-    renderProducts(state.recommendation);
-  } else {
-    elements.requestMeta.textContent = "先生成一次推荐";
-    elements.resultState.textContent = "页面会展示推荐商品、个性化文案，以及每个商品对应的“兑换并抽奖”按钮。";
-    elements.productGrid.innerHTML = "";
-  }
-
-  renderExecutionPanel();
-  renderRawPayloads();
+  renderHeroMetrics();
+  renderWallet();
+  renderStory();
+  renderProducts();
+  renderRecap();
+  renderDrawModal();
 }
 
 async function requestJson(url, options = {}) {
@@ -565,55 +511,81 @@ async function fetchDemoStatus() {
   try {
     const status = await requestJson("/api/v1/demo/status");
     applyDemoStatus(status);
-    appendEvent("演示配置已加载，页面参数已同步后端默认值。");
+    appendEvent("活动会场已同步后端默认值。");
   } catch (error) {
-    elements.healthBadge.textContent = `演示配置加载失败：${error.message}`;
+    elements.healthBadge.textContent = `配置加载失败：${error.message}`;
     elements.healthBadge.classList.add("muted");
-    appendEvent(`演示配置加载失败：${error.message}`);
+    appendEvent(`配置加载失败：${error.message}`);
   }
 }
 
-async function handleRecommend(event) {
-  event.preventDefault();
+async function triggerRecommendation({ manual = true, resetExecution = true } = {}) {
   syncHero();
-  setLoading(true, "推荐中...");
-  elements.resultState.textContent = "正在读取 big-market 活动数据并生成推荐...";
+  setRecommendLoading(true);
+  elements.resultState.textContent = "正在读取真实活动并生成增长决策...";
 
   try {
     const payload = readFormValues();
     state.lastInput = cloneData(payload);
-    state.participation = null;
-    state.lastExecution = null;
+    if (resetExecution) {
+      state.participation = null;
+      state.lastExecution = null;
+      state.modalExecution = null;
+    }
 
-    const response = await requestJson("/api/v1/recommend", {
+    const response = await requestJson("/api/v1/growth/decision", {
       method: "POST",
       body: JSON.stringify(payload),
     });
 
-    state.recommendation = response;
+    state.growthDecision = response;
     renderAll();
-    appendEvent(`AI 推荐完成，返回 ${response.products.length} 个活动 SKU。`);
+    appendEvent(manual ? `增长决策已刷新，返回 ${getDecisionItems().length} 个真实权益。` : "增长决策已自动加载。");
   } catch (error) {
     elements.resultState.textContent = error.message;
     appendEvent(`推荐失败：${error.message}`);
   } finally {
-    setLoading(false);
+    setRecommendLoading(false);
   }
 }
 
-async function participate(productId) {
-  if (!state.recommendation) {
+async function handleRecommend(event) {
+  if (event) {
+    event.preventDefault();
+  }
+  await triggerRecommendation({ manual: true, resetExecution: true });
+}
+
+function openDrawModal(productId) {
+  state.selectedProductId = productId;
+  state.modalOpen = true;
+  state.modalExecution = null;
+  state.drawError = "";
+  setDrawLoading(false);
+  renderDrawModal();
+  appendEvent(`已打开抽奖层，准备参与 ${getSelectedProduct()?.name || productId}。`);
+}
+
+function closeDrawModal() {
+  state.modalOpen = false;
+  state.drawError = "";
+  setDrawLoading(false);
+  renderDrawModal();
+}
+
+async function participateSelectedProduct() {
+  const product = getSelectedProduct();
+  if (!product || !state.growthDecision) {
     return;
   }
 
-  const product = state.recommendation.products.find((item) => item.product_id === productId);
-  if (!product) {
-    return;
-  }
-
-  const beforeRecommendation = cloneData(state.recommendation);
-  elements.participationState.textContent = `正在为 ${product.name} 执行兑换和抽奖...`;
-  elements.awardSpotlight.classList.add("hidden");
+  const beforeRecommendation = {
+    business_context: cloneData(getDecisionContext()),
+  };
+  state.drawError = "";
+  state.modalExecution = null;
+  setDrawLoading(true);
+  renderDrawModal();
 
   try {
     const payload = {
@@ -621,8 +593,8 @@ async function participate(productId) {
       activity_id: product.activity_id,
       sku: product.sku,
       product_id: product.product_id,
-      request_id: state.recommendation.request_id,
-      experiment_group: state.recommendation.experiment_group,
+      request_id: state.growthDecision.summary?.request_id,
+      experiment_group: state.growthDecision.summary?.experiment_group,
       auto_draw: true,
       metadata: {
         product_amount: product.price,
@@ -635,36 +607,67 @@ async function participate(productId) {
       body: JSON.stringify(payload),
     });
 
-    const refreshed = await requestJson("/api/v1/recommend", {
+    const refreshed = await requestJson("/api/v1/growth/decision", {
       method: "POST",
       body: JSON.stringify(readFormValues()),
     });
 
     state.participation = participation;
-    state.recommendation = refreshed;
+    state.growthDecision = refreshed;
     state.lastExecution = {
       beforeRecommendation,
-      afterRecommendation: cloneData(refreshed),
+      afterRecommendation: {
+        business_context: cloneData(refreshed.explanation?.business_context || {}),
+      },
       participation: cloneData(participation),
     };
+    state.modalExecution = participation;
 
+    appendEvent(`抽奖完成，获得 ${participation.award?.award_title || "未知结果"}。`);
+    appendEvent("会场权益和账户状态已按真实结果刷新。");
     renderAll();
-    appendEvent(`写侧执行完成，用户 ${participation.user_id} 参与活动 ${participation.activity_id} 并得到奖品 ${participation.award?.award_title || "未知"}`);
-    appendEvent("推荐视图已刷新，可以直接看到扣减或奖励后的积分余额。");
   } catch (error) {
-    elements.participationState.textContent = error.message;
-    appendEvent(`执行失败：${error.message}`);
+    state.drawError = error.message;
+    appendEvent(`抽奖失败：${error.message}`);
+    renderDrawModal();
+  } finally {
+    setDrawLoading(false);
+    renderDrawModal();
   }
 }
 
 elements.form.addEventListener("submit", handleRecommend);
-elements.resetButton.addEventListener("click", resetForm);
+elements.recommendButton.addEventListener("click", handleRecommend);
+elements.resetButton.addEventListener("click", () => {
+  resetForm();
+  void triggerRecommendation({ manual: true, resetExecution: true });
+});
+elements.drawCloseButton.addEventListener("click", closeDrawModal);
+elements.drawConfirmButton.addEventListener("click", () => {
+  void participateSelectedProduct();
+});
+elements.drawModal.addEventListener("click", (event) => {
+  if (event.target instanceof HTMLElement && event.target.dataset.closeDraw === "true") {
+    closeDrawModal();
+  }
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && state.modalOpen) {
+    closeDrawModal();
+  }
+});
+
 ["userId", "channel", "source", "activityId"].forEach((id) => {
   $(id).addEventListener("input", syncHero);
 });
 
-resetForm();
-fetchDemoStatus().finally(() => {
+async function init() {
+  resetForm();
+  await fetchDemoStatus();
   renderAll();
-  appendEvent("演示页已就绪，可以直接点击“生成推荐”。");
-});
+  appendEvent("活动会场已就绪，正在自动拉取推荐。");
+  await triggerRecommendation({ manual: false, resetExecution: true });
+}
+
+void init();
