@@ -67,6 +67,14 @@ def test_demo_console_uses_growth_decision_story_contract():
     assert "/api/v1/growth/decision" in app_js
 
 
+def test_demo_console_records_growth_decision_exposures_explicitly():
+    app_js = (main_app.UI_DIR / "app.js").read_text(encoding="utf-8")
+
+    assert "recordGrowthDecisionExposures" in app_js
+    assert "/api/v1/recommend/feedback" in app_js
+    assert 'event_type: "exposure"' in app_js
+
+
 def test_demo_status_exposes_growth_decision_route():
     client = TestClient(main_app.app)
 

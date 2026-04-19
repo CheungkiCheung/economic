@@ -519,6 +519,40 @@ async function fetchDemoStatus() {
   }
 }
 
+async function recordGrowthDecisionExposures(decision) {
+  const items = decision?.recommended_items || [];
+  const summary = decision?.summary || {};
+  if (!items.length || !summary.user_id || !summary.request_id) {
+    return;
+  }
+
+  const writes = items.map((item) =>
+    requestJson("/api/v1/recommend/feedback", {
+      method: "POST",
+      body: JSON.stringify({
+        user_id: summary.user_id,
+        request_id: summary.request_id,
+        product_id: item.product_id,
+        activity_id: item.activity_id,
+        sku: item.sku,
+        event_type: "exposure",
+        experiment_group: summary.experiment_group,
+        metadata: {
+          source: "growth_decision_demo",
+          product_name: item.name,
+          product_amount: item.price,
+        },
+      }),
+    })
+  );
+
+  const results = await Promise.allSettled(writes);
+  const failedCount = results.filter((result) => result.status === "rejected").length;
+  if (failedCount > 0) {
+    appendEvent(`曝光埋点有 ${failedCount} 条写入失败，不影响推荐展示。`);
+  }
+}
+
 async function triggerRecommendation({ manual = true, resetExecution = true } = {}) {
   syncHero();
   setRecommendLoading(true);
@@ -540,6 +574,7 @@ async function triggerRecommendation({ manual = true, resetExecution = true } = 
 
     state.growthDecision = response;
     renderAll();
+    void recordGrowthDecisionExposures(response);
     appendEvent(manual ? `增长决策已刷新，返回 ${getDecisionItems().length} 个真实权益。` : "增长决策已自动加载。");
   } catch (error) {
     elements.resultState.textContent = error.message;
@@ -626,6 +661,7 @@ async function participateSelectedProduct() {
     appendEvent(`抽奖完成，获得 ${participation.award?.award_title || "未知结果"}。`);
     appendEvent("会场权益和账户状态已按真实结果刷新。");
     renderAll();
+    void recordGrowthDecisionExposures(refreshed);
   } catch (error) {
     state.drawError = error.message;
     appendEvent(`抽奖失败：${error.message}`);

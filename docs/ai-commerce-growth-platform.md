@@ -71,6 +71,14 @@ flowchart LR
 4. 执行完成后，前端再次调用 `/api/v1/growth/decision`
 5. 页面展示最新余额、奖品结果和刷新后的推荐上下文
 
+### 反馈归因链路
+
+1. `/api/v1/growth/decision` 保持无副作用，只负责返回本次增长决策，方便缓存、重试和测试。
+2. Demo 页面拿到推荐结果后，异步调用 `/api/v1/recommend/feedback` 上报 `exposure`，埋点失败不阻塞页面渲染。
+3. 用户点击参与时，`/api/v1/activity/participate` 会记录 `click`，兑换或抽奖成功后记录 `conversion`。
+4. `RecommendationTracker` 统一写入 `FeatureStore`、`MetricsCollector` 和 `ABTestEngine`，并通过 dedupe key 避免重复曝光或重复点击污染指标。
+5. `/api/v1/metrics` 可以看到按实验组聚合的 `exposures / clicks / conversions / ctr / cvr`，用于面试时解释推荐效果评估。
+
 ## 本地运行
 
 ### 1. 启动 Java `big-market`
@@ -165,5 +173,6 @@ mvn -Dmaven.repo.local=/tmp/big-market-m2 -pl big-market-app -DskipTests=false -
 - 聚合读接口 `query_growth_scene` 用来降低 AI 侧读取业务上下文的复杂度，同时保留 Java 领域服务的边界
 - 页面不是纯推荐 demo，而是完整体现了推荐、激励、执行和反馈刷新
 - 测试策略上，我把新增增长聚合接口做成低依赖单元测试，把原有需要中间件的活动链路归为集成测试，避免“本地跑不起来”的问题影响秋招演示可信度
+- 反馈归因上，我把读接口和埋点写入拆开，既保证推荐读取可重试，又能用曝光、点击、转化漏斗解释 Agent 决策是否有效
 
 这套讲法比单独讲推荐算法或者单独讲抽奖系统都更稳，也更容易 defend。
