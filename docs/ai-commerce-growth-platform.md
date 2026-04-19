@@ -101,6 +101,12 @@ flowchart LR
 3. `/api/v1/demo/status` 暴露 `circuit_open / failure_count / reset_after_seconds`，便于演示当前下游健康状态。
 4. 读链路上，`load_snapshot` 在下游失败或熔断时返回空业务上下文，让推荐系统回退到基础候选与用户画像；写链路仍以 Java 业务执行结果为准，不在 Python 侧绕过兑换、库存或抽奖约束。
 
+### 闭环验证与迭代证据
+
+1. `python/tests/test_growth_closed_loop.py` 以 API 方式验证 `decision -> exposure -> participate -> metrics -> evaluate` 全链路。
+2. `docs/growth-iteration-timeline.md` 记录每一轮的“问题、换方案、复测、提升”，用于面试时按时间线讲项目演进。
+3. `python/tests/test_interview_iteration_timeline.py` 对时间线文档做结构校验，确保面试材料覆盖初始问题、方案调整、测试证据、指标变化和最终讲法。
+
 ## 本地运行
 
 ### 1. 启动 Java `big-market`
@@ -215,5 +221,6 @@ mvn -Dmaven.repo.local=/tmp/big-market-m2 -pl big-market-app -DskipTests=false -
 - 测试策略上，我把新增增长聚合接口做成低依赖单元测试，把原有需要中间件的活动链路归为集成测试，避免“本地跑不起来”的问题影响秋招演示可信度
 - 反馈归因上，我把读接口和埋点写入拆开，既保证推荐读取可重试，又能用曝光、点击、转化漏斗解释 Agent 决策是否有效
 - Agent 评测上，我先用确定性规则评测结构正确性和业务约束，再用线上漏斗指标验证实际效果，避免只说“用了 Agent”但无法证明输出质量
+- 项目演进上，我把每一轮问题、方案调整和复测证据写成时间线，面试时可以讲出真实迭代过程，而不是只展示最终代码
 
 这套讲法比单独讲推荐算法或者单独讲抽奖系统都更稳，也更容易 defend。

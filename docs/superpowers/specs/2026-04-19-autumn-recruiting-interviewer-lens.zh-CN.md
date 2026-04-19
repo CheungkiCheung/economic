@@ -268,6 +268,12 @@
 - 不扩太多页面，不做分散的 demo
 - 让 demo 服务于面试讲解，而不是为了好看
 
+### 当前已落地
+
+- 已新增 API 级闭环测试，覆盖 `/api/v1/growth/decision -> /api/v1/recommend/feedback -> /api/v1/activity/participate -> /api/v1/metrics -> /api/v1/growth/evaluate`。
+- 已新增 `docs/growth-iteration-timeline.md`，把每一轮“问题、换方案、复测、提升”沉淀成面试叙述时间线。
+- 已新增文档结构测试，避免面试材料只写结论、不写证据。
+
 ## 四、后续执行时的固定自问清单
 
 后续每做一个模块、接口、页面、测试，都要额外自问：
