@@ -61,7 +61,9 @@ def test_demo_console_uses_growth_decision_story_contract():
     app_js = (main_app.UI_DIR / "app.js").read_text(encoding="utf-8")
 
     assert "AI 电商增长决策平台" in index_html
+    assert 'id="heroDecisionBadge"' in index_html
     assert "growthDecision" in app_js
+    assert "heroDecisionBadge" in app_js
     assert "/api/v1/growth/decision" in app_js
 
 

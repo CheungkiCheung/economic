@@ -35,6 +35,7 @@ const elements = {
   campaignStory: document.getElementById("campaignStory"),
   eventFeed: document.getElementById("eventFeed"),
   healthBadge: document.getElementById("healthBadge"),
+  heroDecisionBadge: document.getElementById("heroDecisionBadge"),
   activeUser: document.getElementById("activeUser"),
   activeActivity: document.getElementById("activeActivity"),
   activeChannel: document.getElementById("activeChannel"),
@@ -243,9 +244,8 @@ function renderHeroMetrics() {
   const nextAction = state.growthDecision?.next_action || {};
   elements.heroBalanceValue.textContent = formatMetric(incentive.credit_balance);
   elements.heroQuotaValue.textContent = formatMetric(incentive.remaining_quota);
-  elements.healthBadge.textContent = nextAction.label
-    ? `${elements.healthBadge.textContent.split(" · ")[0]} · ${nextAction.label}`
-    : elements.healthBadge.textContent;
+  elements.heroDecisionBadge.textContent = nextAction.label || "等待增长决策";
+  elements.heroDecisionBadge.classList.toggle("muted", !nextAction.label);
 }
 
 function renderWallet() {
