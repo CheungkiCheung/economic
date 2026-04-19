@@ -135,11 +135,7 @@ async def demo_status():
             "metrics": "/api/v1/metrics",
         },
         "defaults": DEMO_DEFAULTS,
-        "big_market": {
-            "enabled": settings.big_market_enabled,
-            "base_url": settings.big_market_base_url,
-            "api_version": settings.big_market_api_version,
-        },
+        "big_market": big_market_service.health_status(),
     }
 
 

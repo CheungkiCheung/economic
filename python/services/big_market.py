@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any, Callable
 from urllib.parse import urlsplit, urlunsplit
 
@@ -14,6 +15,10 @@ from models.schemas import Product
 logger = structlog.get_logger()
 
 SUCCESS_CODE = "0000"
+
+
+class BigMarketCircuitOpenError(httpx.TransportError):
+    """Raised when the big-market circuit is open and a request is short-circuited."""
 
 
 def normalize_loopback_base_url(base_url: str) -> str:
@@ -80,7 +85,10 @@ class BigMarketService:
         api_version: str | None = None,
         timeout_seconds: float | None = None,
         enabled: bool | None = None,
+        circuit_failure_threshold: int | None = None,
+        circuit_reset_seconds: float | None = None,
         client_factory: Callable[[], httpx.AsyncClient] | None = None,
+        clock: Callable[[], float] | None = None,
     ):
         settings = get_settings()
         self.enabled = settings.big_market_enabled if enabled is None else enabled
@@ -89,7 +97,16 @@ class BigMarketService:
         )
         self.api_version = api_version or settings.big_market_api_version
         self.timeout_seconds = timeout_seconds or settings.big_market_timeout_seconds
+        self.circuit_failure_threshold = (
+            circuit_failure_threshold or settings.big_market_circuit_failure_threshold
+        )
+        self.circuit_reset_seconds = (
+            circuit_reset_seconds or settings.big_market_circuit_reset_seconds
+        )
         self._client_factory = client_factory
+        self._clock = clock or time.monotonic
+        self._failure_count = 0
+        self._circuit_opened_at: float | None = None
 
     async def load_snapshot(
         self,
@@ -286,7 +303,11 @@ class BigMarketService:
 
     async def query_stage_activity_list(self) -> list[dict[str, Any]]:
         url = f"{self.base_url}/api/{self.api_version}/raffle/erp/query_raffle_activity_stage_list"
-        client = self._client_factory() if self._client_factory else httpx.AsyncClient(timeout=self.timeout_seconds)
+        client = (
+            self._client_factory()
+            if self._client_factory
+            else httpx.AsyncClient(timeout=self.timeout_seconds)
+        )
         try:
             async with client:
                 response = await client.get(url)
@@ -360,6 +381,22 @@ class BigMarketService:
             "credit_balance": snapshot.credit_balance,
             "remaining_quota": quota.remaining_quota if quota else None,
             "sku_count": len(snapshot.sku_products),
+        }
+
+    def health_status(self) -> dict[str, Any]:
+        circuit_open = self._is_circuit_open()
+        reset_after_seconds = 0.0
+        if circuit_open and self._circuit_opened_at is not None:
+            elapsed = self._clock() - self._circuit_opened_at
+            reset_after_seconds = max(0.0, round(self.circuit_reset_seconds - elapsed, 3))
+
+        return {
+            "enabled": self.enabled,
+            "base_url": self.base_url,
+            "api_version": self.api_version,
+            "circuit_open": circuit_open,
+            "failure_count": self._failure_count,
+            "reset_after_seconds": reset_after_seconds,
         }
 
     def _sku_to_product(self, sku_snapshot: ActivitySkuSnapshot, snapshot: BigMarketSnapshot) -> Product:
@@ -444,6 +481,11 @@ class BigMarketService:
         return await self._request_url(method, url, endpoint, **kwargs)
 
     async def _request_url(self, method: str, url: str, endpoint: str, **kwargs: Any) -> Any:
+        if self._is_circuit_open():
+            raise BigMarketCircuitOpenError(
+                f"big-market circuit is open for endpoint={endpoint}"
+            )
+
         client = self._client_factory() if self._client_factory else httpx.AsyncClient(timeout=self.timeout_seconds)
         try:
             async with client:
@@ -451,14 +493,36 @@ class BigMarketService:
                 response.raise_for_status()
                 payload = response.json()
         except httpx.HTTPError as exc:
+            self._record_failure()
             logger.warning("big_market.http_error", endpoint=endpoint, error=str(exc))
             raise
 
         if payload.get("code") != SUCCESS_CODE:
+            self._record_failure()
             raise ValueError(
                 f"big-market endpoint {endpoint} returned code={payload.get('code')} info={payload.get('info')}"
             )
+        self._record_success()
         return payload.get("data")
+
+    def _is_circuit_open(self) -> bool:
+        if self._circuit_opened_at is None:
+            return False
+
+        elapsed = self._clock() - self._circuit_opened_at
+        if elapsed >= self.circuit_reset_seconds:
+            self._record_success()
+            return False
+        return True
+
+    def _record_failure(self) -> None:
+        self._failure_count += 1
+        if self._failure_count >= self.circuit_failure_threshold:
+            self._circuit_opened_at = self._clock()
+
+    def _record_success(self) -> None:
+        self._failure_count = 0
+        self._circuit_opened_at = None
 
     @staticmethod
     def _int_or_none(value: Any) -> int | None:

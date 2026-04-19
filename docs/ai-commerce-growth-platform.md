@@ -92,6 +92,15 @@ flowchart LR
    - 是否带有 `experiment_group`，便于线上 AB 评估
 4. 这条链路适合秋招时回答“Agent 怎么评测”：离线用规则 eval 保证结构和业务约束，在线用 `exposures / clicks / conversions / ctr / cvr` 判断真实效果。
 
+### 下游韧性与低资源保护
+
+1. `BigMarketService` 对 Java `big-market` 调用增加轻量 circuit breaker：连续失败达到阈值后短路，冷却时间结束后再恢复探测。
+2. 熔断保护主要面向两类面试追问：
+   - Java 服务不可用或超时时，Python 决策层不能无限放大下游压力。
+   - 本地低资源演示时，即使 Java/Nacos/Redis/MySQL 没完整启动，Python 核心推荐与评测链路也应可降级运行。
+3. `/api/v1/demo/status` 暴露 `circuit_open / failure_count / reset_after_seconds`，便于演示当前下游健康状态。
+4. 读链路上，`load_snapshot` 在下游失败或熔断时返回空业务上下文，让推荐系统回退到基础候选与用户画像；写链路仍以 Java 业务执行结果为准，不在 Python 侧绕过兑换、库存或抽奖约束。
+
 ## 本地运行
 
 ### 1. 启动 Java `big-market`

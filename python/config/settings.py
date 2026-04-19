@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     big_market_base_url: str = "http://localhost:8091"
     big_market_api_version: str = "v1"
     big_market_timeout_seconds: float = 3.0
+    big_market_circuit_failure_threshold: int = 3
+    big_market_circuit_reset_seconds: float = 30.0
 
     # A/B Testing
     ab_test_enabled: bool = True

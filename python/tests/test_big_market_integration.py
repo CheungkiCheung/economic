@@ -24,6 +24,7 @@ from services.big_market import (
     ActivityAccountSnapshot,
     ActivityCountSnapshot,
     ActivitySkuSnapshot,
+    BigMarketCircuitOpenError,
     BigMarketService,
     BigMarketSnapshot,
     DrawResult,
@@ -161,6 +162,84 @@ def test_load_snapshot_returns_none_when_activity_lookup_unavailable():
     )
 
     assert snapshot is None
+
+
+def test_load_snapshot_short_circuits_after_repeated_big_market_failures():
+    call_count = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal call_count
+        call_count += 1
+        return httpx.Response(503, json={"code": "9999", "info": "service unavailable"})
+
+    transport = httpx.MockTransport(handler)
+    service = BigMarketService(
+        base_url="http://testserver",
+        enabled=True,
+        circuit_failure_threshold=2,
+        circuit_reset_seconds=60.0,
+        client_factory=lambda: httpx.AsyncClient(transport=transport),
+    )
+
+    first_snapshot = asyncio.run(
+        service.load_snapshot(user_id="u1001", channel="miniapp", source="homepage")
+    )
+    second_snapshot = asyncio.run(
+        service.load_snapshot(user_id="u1001", channel="miniapp", source="homepage")
+    )
+
+    assert first_snapshot is None
+    assert second_snapshot is None
+    assert call_count == 2
+    assert service.health_status()["circuit_open"] is True
+    assert service.health_status()["failure_count"] == 2
+
+
+def test_big_market_circuit_resets_after_cooldown():
+    now = 100.0
+    call_count = 0
+
+    def clock():
+        return now
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            return httpx.Response(503, json={"code": "9999", "info": "service unavailable"})
+        return httpx.Response(200, json={"code": "0000", "info": "ok", "data": 100301})
+
+    transport = httpx.MockTransport(handler)
+    service = BigMarketService(
+        base_url="http://testserver",
+        enabled=True,
+        circuit_failure_threshold=1,
+        circuit_reset_seconds=10.0,
+        clock=clock,
+        client_factory=lambda: httpx.AsyncClient(transport=transport),
+    )
+
+    try:
+        asyncio.run(service.query_stage_activity_id("miniapp", "homepage"))
+    except httpx.HTTPStatusError:
+        pass
+    else:
+        raise AssertionError("expected initial HTTP failure")
+
+    try:
+        asyncio.run(service.query_stage_activity_id("miniapp", "homepage"))
+    except BigMarketCircuitOpenError:
+        pass
+    else:
+        raise AssertionError("expected open circuit to short-circuit the request")
+
+    now = 111.0
+    activity_id = asyncio.run(service.query_stage_activity_id("miniapp", "homepage"))
+
+    assert activity_id == 100301
+    assert call_count == 2
+    assert service.health_status()["circuit_open"] is False
+    assert service.health_status()["failure_count"] == 0
 
 
 def test_load_snapshot_prefers_growth_scene_endpoint_when_available():

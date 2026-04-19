@@ -36,8 +36,11 @@ def test_demo_status_returns_defaults_and_big_market_configuration():
     }
     assert payload["big_market"] == {
         "enabled": main_app.settings.big_market_enabled,
-        "base_url": main_app.settings.big_market_base_url,
+        "base_url": main_app.big_market_service.base_url,
         "api_version": main_app.settings.big_market_api_version,
+        "circuit_open": False,
+        "failure_count": 0,
+        "reset_after_seconds": 0.0,
     }
 
 
