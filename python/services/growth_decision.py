@@ -4,6 +4,8 @@ from models.schemas import RecommendationResponse, UserProfile
 
 
 def _coerce_int(value: object) -> int:
+    if isinstance(value, bool):
+        return 0
     try:
         return int(value)
     except (TypeError, ValueError):
@@ -11,6 +13,8 @@ def _coerce_int(value: object) -> int:
 
 
 def _coerce_float(value: object) -> float:
+    if isinstance(value, bool):
+        return 0.0
     try:
         return float(value)
     except (TypeError, ValueError):

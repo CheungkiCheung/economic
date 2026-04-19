@@ -62,3 +62,32 @@ def test_build_growth_decision_handles_missing_quota_and_user_profile():
     assert decision["incentive_offer"]["remaining_quota"] == 0
     assert decision["incentive_offer"]["credit_balance"] == 0.0
     assert decision["next_action"]["type"] == "view_recommendations"
+
+
+def test_build_growth_decision_treats_boolean_quota_as_not_ready():
+    response = RecommendationResponse(
+        request_id="req-003",
+        user_id="u1003",
+        products=[
+            Product(
+                product_id="sku:201",
+                name="活动商品 SKU-201",
+                category="活动商品",
+                price=129.0,
+                stock=10,
+                sku=201,
+                activity_id=100301,
+            )
+        ],
+        business_context={
+            "activity_id": 100301,
+            "remaining_quota": True,
+            "credit_balance": 188.0,
+        },
+    )
+
+    decision = build_growth_decision(response=response)
+
+    assert decision["incentive_offer"]["ready"] is False
+    assert decision["incentive_offer"]["remaining_quota"] == 0
+    assert decision["next_action"]["type"] == "view_recommendations"
