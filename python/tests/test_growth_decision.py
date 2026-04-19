@@ -1,0 +1,44 @@
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from models.schemas import Product, RecommendationResponse, UserProfile, UserSegment
+from services.growth_decision import build_growth_decision
+
+
+def test_build_growth_decision_includes_incentive_and_next_action():
+    response = RecommendationResponse(
+        request_id="req-001",
+        user_id="u1001",
+        products=[
+            Product(
+                product_id="sku:101",
+                name="活动商品 SKU-101",
+                category="活动商品",
+                price=99.0,
+                stock=20,
+                sku=101,
+                activity_id=100301,
+                metadata={"credit_affordable": True, "quota_available": 2},
+            )
+        ],
+        marketing_copies=[{"product_id": "sku:101", "title": "积分兑换后可立即抽奖"}],
+        experiment_group="growth_ai",
+        business_context={
+            "activity_id": 100301,
+            "credit_balance": 188.0,
+            "remaining_quota": 2,
+            "sku_count": 1,
+        },
+    )
+
+    decision = build_growth_decision(
+        response=response,
+        user_profile=UserProfile(user_id="u1001", segments=[UserSegment.ACTIVE]),
+    )
+
+    assert decision["summary"]["positioning"] == "ai_commerce_growth_platform"
+    assert decision["next_action"]["type"] == "exchange_and_draw"
+    assert decision["incentive_offer"]["ready"] is True
+    assert decision["recommended_items"][0]["product_id"] == "sku:101"

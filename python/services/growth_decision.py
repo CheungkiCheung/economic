@@ -1,0 +1,42 @@
+from __future__ import annotations
+
+from models.schemas import RecommendationResponse, UserProfile
+
+
+def build_growth_decision(
+    response: RecommendationResponse,
+    user_profile: UserProfile | None = None,
+) -> dict:
+    business_context = response.business_context or {}
+    remaining_quota = int(business_context.get("remaining_quota") or 0)
+    credit_balance = float(business_context.get("credit_balance") or 0)
+    recommended_items = [product.model_dump() for product in response.products]
+    has_recommendations = bool(recommended_items)
+    ready = has_recommendations and remaining_quota > 0
+
+    return {
+        "summary": {
+            "positioning": "ai_commerce_growth_platform",
+            "request_id": response.request_id,
+            "user_id": response.user_id,
+            "experiment_group": response.experiment_group,
+            "user_segments": [
+                segment.value for segment in (user_profile.segments if user_profile else [])
+            ],
+        },
+        "recommended_items": recommended_items,
+        "incentive_offer": {
+            "activity_id": business_context.get("activity_id"),
+            "ready": ready,
+            "remaining_quota": remaining_quota,
+            "credit_balance": credit_balance,
+        },
+        "next_action": {
+            "type": "exchange_and_draw" if ready else "view_recommendations",
+            "label": "立即兑换并抽奖" if ready else "查看推荐详情",
+        },
+        "explanation": {
+            "marketing_copies": response.marketing_copies,
+            "business_context": business_context,
+        },
+    }

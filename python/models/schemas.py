@@ -97,6 +97,7 @@ class RecommendationResponse(BaseModel):
     experiment_group: str = "control"
     agent_results: dict[str, AgentResult] = Field(default_factory=dict)
     business_context: dict[str, Any] = Field(default_factory=dict)
+    growth_decision: dict[str, Any] = Field(default_factory=dict)
     total_latency_ms: float = 0.0
     timestamp: datetime = Field(default_factory=datetime.now)
 
