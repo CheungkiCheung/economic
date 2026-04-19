@@ -19,6 +19,7 @@ def test_demo_status_returns_defaults_and_big_market_configuration():
     assert payload["routes"] == {
         "demo": "/demo",
         "recommend": "/api/v1/recommend",
+        "growth_decision": "/api/v1/growth/decision",
         "participate": "/api/v1/activity/participate",
         "metrics": "/api/v1/metrics",
     }
@@ -40,8 +41,25 @@ def test_demo_status_returns_defaults_and_big_market_configuration():
 
 
 def test_demo_console_uses_status_endpoint_for_runtime_defaults():
+    index_html = (main_app.UI_DIR / "index.html").read_text(encoding="utf-8")
     app_js = (main_app.UI_DIR / "app.js").read_text(encoding="utf-8")
 
+    assert "activity-page" in index_html
+    assert 'id="drawModal"' in index_html
+    assert 'id="drawConfirmButton"' in index_html
+    assert 'id="drawResultPanel"' in index_html
+    assert "openDrawModal" in app_js
+    assert "closeDrawModal" in app_js
+    assert "drawModal" in app_js
     assert "/api/v1/demo/status" in app_js
     assert "applyDemoStatus" in app_js
     assert "big-market:" in app_js
+
+
+def test_demo_status_exposes_growth_decision_route():
+    client = TestClient(main_app.app)
+
+    response = client.get("/api/v1/demo/status")
+
+    assert response.status_code == 200
+    assert response.json()["routes"]["growth_decision"] == "/api/v1/growth/decision"

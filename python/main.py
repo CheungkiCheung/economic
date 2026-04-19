@@ -128,6 +128,7 @@ async def demo_status():
         "routes": {
             "demo": "/demo",
             "recommend": "/api/v1/recommend",
+            "growth_decision": "/api/v1/growth/decision",
             "participate": "/api/v1/activity/participate",
             "metrics": "/api/v1/metrics",
         },
@@ -147,6 +148,15 @@ async def recommend(request: RecommendationRequest):
     _collect_metrics(response)
     await _record_recommendation_exposure(response)
     return response
+
+
+@app.post("/api/v1/growth/decision", response_model=dict[str, Any])
+async def growth_decision(request: RecommendationRequest):
+    """返回用于增长决策的推荐摘要"""
+    response = await supervisor.recommend(request)
+    _collect_metrics(response)
+    await _record_recommendation_exposure(response)
+    return response.growth_decision
 
 
 @app.post("/api/v1/recommend/graph")

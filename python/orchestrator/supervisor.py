@@ -40,6 +40,7 @@ from models.schemas import (
 )
 from services.ab_test import ABTestEngine
 from services.big_market import BigMarketService
+from services.growth_decision import build_growth_decision
 
 logger = structlog.get_logger()
 
@@ -125,18 +126,8 @@ class SupervisorOrchestrator:
             products=final_products,
         )
         copies = getattr(copy_result, "copies", [])
-
         total_latency = (time.perf_counter() - start) * 1000
-
-        logger.info(
-            "supervisor.complete",
-            request_id=request_id,
-            total_latency_ms=round(total_latency, 1),
-            product_count=len(final_products),
-            copy_count=len(copies),
-        )
-
-        return RecommendationResponse(
+        response = RecommendationResponse(
             request_id=request_id,
             user_id=request.user_id,
             products=final_products,
@@ -151,3 +142,17 @@ class SupervisorOrchestrator:
             business_context=business_context,
             total_latency_ms=total_latency,
         )
+        response.growth_decision = build_growth_decision(
+            response=response,
+            user_profile=user_profile,
+        )
+
+        logger.info(
+            "supervisor.complete",
+            request_id=request_id,
+            total_latency_ms=round(total_latency, 1),
+            product_count=len(final_products),
+            copy_count=len(copies),
+        )
+
+        return response
