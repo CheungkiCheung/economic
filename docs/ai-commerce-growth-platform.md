@@ -91,6 +91,7 @@ flowchart LR
    - `exchange_and_draw` 是否真的满足激励可用和剩余额度
    - 是否带有 `experiment_group`，便于线上 AB 评估
 4. 这条链路适合秋招时回答“Agent 怎么评测”：离线用规则 eval 保证结构和业务约束，在线用 `exposures / clicks / conversions / ctr / cvr` 判断真实效果。
+5. `services.growth_strategy_evaluation.compare_growth_strategies` 用同一批样例对比 `fixed_rule` 和 `growth_decision`，输出 `score_lift`、动作命中情况和问题列表，用来解释“为什么换方案”。
 
 ### 下游韧性与低资源保护
 
@@ -222,5 +223,6 @@ mvn -Dmaven.repo.local=/tmp/big-market-m2 -pl big-market-app -DskipTests=false -
 - 反馈归因上，我把读接口和埋点写入拆开，既保证推荐读取可重试，又能用曝光、点击、转化漏斗解释 Agent 决策是否有效
 - Agent 评测上，我先用确定性规则评测结构正确性和业务约束，再用线上漏斗指标验证实际效果，避免只说“用了 Agent”但无法证明输出质量
 - 项目演进上，我把每一轮问题、方案调整和复测证据写成时间线，面试时可以讲出真实迭代过程，而不是只展示最终代码
+- 策略对比上，我用 `fixed_rule` 作为 baseline，再用离线样例比较 `growth_decision` 的动作命中率和 score lift，给“为什么换方案”补上量化依据
 
 这套讲法比单独讲推荐算法或者单独讲抽奖系统都更稳，也更容易 defend。

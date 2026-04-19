@@ -18,6 +18,7 @@ def test_growth_iteration_timeline_documents_problem_solution_eval_story():
         "## 2. Java 聚合业务快照",
         "## 3. 反馈归因闭环",
         "## 4. Agent 决策评测",
+        "## 4.1 固定规则 vs 增长决策对比",
         "## 5. 低资源与下游韧性",
         "## 6. API 级闭环验证",
         "## 面试讲法",
@@ -36,6 +37,10 @@ def test_growth_iteration_timeline_documents_problem_solution_eval_story():
         "/api/v1/activity/participate",
         "/api/v1/metrics",
         "/api/v1/growth/evaluate",
+        "compare_growth_strategies",
+        "fixed_rule",
+        "growth_decision",
+        "score_lift",
     ]
     for evidence in required_evidence:
         assert evidence in content

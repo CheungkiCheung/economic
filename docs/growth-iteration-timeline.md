@@ -126,6 +126,33 @@ PYTHONPYCACHEPREFIX=/tmp /tmp/economic-venv/bin/python -m pytest python/tests -q
 - Agent 评测从“主观觉得好”变成“可解释规则 + 在线漏斗”两层评测。
 - 面试时可以讲：离线 eval 保证不违反业务约束，线上 CTR/CVR 验证真实增长效果。
 
+## 4.1 固定规则 vs 增长决策对比
+
+### 问题
+
+- 有了单个决策的规则评测后，还缺少“为什么增长决策方案比固定规则更好”的对照证据。
+- 如果只说 growth_decision 更智能，面试官可能继续追问：和 baseline 比到底提升在哪里？
+
+### 换方案
+
+- 新增 `compare_growth_strategies` 离线对比 harness。
+- 同一业务样例里同时放入 `fixed_rule` 和 `growth_decision` 两个策略。
+- 评测维度包括：
+  - 结构和业务约束分数
+  - `next_action` 是否命中当前业务目标
+  - 是否具备实验组和商品归因字段
+  - 是否满足转化前置条件
+
+### 复测
+
+- `python/tests/test_growth_strategy_evaluation.py` 验证 `growth_decision` 在“用户可兑换且有额度”的样例中胜过 `fixed_rule`。
+- 该测试还要求报告输出 `score_lift`，并明确标记 `fixed_rule` 的 `next_action_mismatch` 问题。
+
+### 提升
+
+- 叙述从“我觉得增长决策更好”变成“我用同一批样例对比 baseline，测出 fixed_rule 动作不匹配，growth_decision 得分更高”。
+- 这个对比能自然引出后续线上 AB：离线先用规则样例筛掉明显错误策略，线上再看 CTR/CVR。
+
 ## 5. 低资源与下游韧性
 
 ### 问题
