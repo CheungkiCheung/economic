@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any, Callable
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 import structlog
@@ -13,6 +14,18 @@ from models.schemas import Product
 logger = structlog.get_logger()
 
 SUCCESS_CODE = "0000"
+
+
+def normalize_loopback_base_url(base_url: str) -> str:
+    parsed = urlsplit(base_url)
+    if parsed.hostname != "localhost":
+        return base_url
+
+    netloc = "127.0.0.1"
+    if parsed.port:
+        netloc = f"{netloc}:{parsed.port}"
+
+    return urlunsplit((parsed.scheme, netloc, parsed.path, parsed.query, parsed.fragment))
 
 
 class ActivityCountSnapshot(BaseModel):
@@ -71,7 +84,9 @@ class BigMarketService:
     ):
         settings = get_settings()
         self.enabled = settings.big_market_enabled if enabled is None else enabled
-        self.base_url = (base_url or settings.big_market_base_url).rstrip("/")
+        self.base_url = normalize_loopback_base_url(
+            (base_url or settings.big_market_base_url).rstrip("/")
+        )
         self.api_version = api_version or settings.big_market_api_version
         self.timeout_seconds = timeout_seconds or settings.big_market_timeout_seconds
         self._client_factory = client_factory
@@ -88,6 +103,17 @@ class BigMarketService:
 
         resolved_activity_id = activity_id
         if resolved_activity_id is None and channel and source:
+            try:
+                growth_scene_snapshot = await self.query_growth_scene(
+                    user_id=user_id,
+                    channel=channel,
+                    source=source,
+                )
+                if growth_scene_snapshot is not None:
+                    return growth_scene_snapshot
+            except (httpx.HTTPError, ValueError):
+                logger.info("big_market.growth_scene_unavailable_fallback")
+
             try:
                 resolved_activity_id = await self.query_stage_activity_id(channel, source)
             except (httpx.HTTPError, ValueError) as exc:
@@ -121,6 +147,42 @@ class BigMarketService:
             sku_products=sku_products or [],
             user_activity_account=activity_account,
             credit_balance=credit_balance,
+        )
+
+    async def query_growth_scene(
+        self,
+        user_id: str,
+        channel: str,
+        source: str,
+    ) -> BigMarketSnapshot | None:
+        data = await self._request_erp(
+            "GET",
+            "query_growth_scene",
+            params={"userId": user_id, "channel": channel, "source": source},
+        )
+        if not data:
+            return None
+
+        activity_id = int(data["activityId"])
+        remaining_quota = int(data.get("remainingQuota") or 0)
+        return BigMarketSnapshot(
+            user_id=user_id,
+            activity_id=activity_id,
+            channel=data.get("channel") or channel,
+            source=data.get("source") or source,
+            sku_products=[
+                self._activity_sku_snapshot(item, activity_id)
+                for item in (data.get("skuProducts") or [])
+            ],
+            user_activity_account=ActivityAccountSnapshot(
+                total_count=remaining_quota,
+                total_count_surplus=remaining_quota,
+                day_count=remaining_quota,
+                day_count_surplus=remaining_quota,
+                month_count=remaining_quota,
+                month_count_surplus=remaining_quota,
+            ),
+            credit_balance=float(data.get("creditBalance") or 0),
         )
 
     async def query_stage_activity_id(self, channel: str, source: str) -> int | None:
@@ -347,6 +409,26 @@ class BigMarketService:
             },
         )
 
+    def _activity_sku_snapshot(
+        self,
+        item: dict[str, Any],
+        activity_id: int,
+    ) -> ActivitySkuSnapshot:
+        activity_count = item.get("activityCount") or {}
+        return ActivitySkuSnapshot(
+            sku=int(item["sku"]),
+            activity_id=int(item.get("activityId") or activity_id),
+            activity_count_id=self._int_or_none(item.get("activityCountId")),
+            stock_count=int(item.get("stockCount") or 0),
+            stock_count_surplus=int(item.get("stockCountSurplus") or 0),
+            product_amount=float(item.get("productAmount") or 0),
+            activity_count=ActivityCountSnapshot(
+                total_count=int(activity_count.get("totalCount") or 0),
+                day_count=int(activity_count.get("dayCount") or 0),
+                month_count=int(activity_count.get("monthCount") or 0),
+            ),
+        )
+
     def _unwrap_result(self, label: str, result: Any, default: Any = None) -> Any:
         if isinstance(result, Exception):
             logger.warning("big_market.partial_failure", label=label, error=str(result))
@@ -355,6 +437,13 @@ class BigMarketService:
 
     async def _request(self, method: str, endpoint: str, **kwargs: Any) -> Any:
         url = f"{self.base_url}/api/{self.api_version}/raffle/activity/{endpoint}"
+        return await self._request_url(method, url, endpoint, **kwargs)
+
+    async def _request_erp(self, method: str, endpoint: str, **kwargs: Any) -> Any:
+        url = f"{self.base_url}/api/{self.api_version}/raffle/erp/{endpoint}"
+        return await self._request_url(method, url, endpoint, **kwargs)
+
+    async def _request_url(self, method: str, url: str, endpoint: str, **kwargs: Any) -> Any:
         client = self._client_factory() if self._client_factory else httpx.AsyncClient(timeout=self.timeout_seconds)
         try:
             async with client:

@@ -1,6 +1,15 @@
-# 🛒 多Agent电商推荐与营销系统
+# AI 多 Agent 电商增长平台
 
-> **面向小白的企业级 AI Agent 项目** — 从零理解 Multi-Agent 架构，配套三语言代码 + 八股文 + 简历模板 + STAR面试话术，找工作全流程覆盖。
+> 一个把用户画像、商品推荐、活动资格、积分兑换、抽奖执行与反馈归因串成闭环的 AI 电商增长项目。
+
+当前秋招主线已经统一为：
+
+- Python 负责 AI 决策层：用户画像、推荐排序、增长动作生成、反馈归因
+- Java `big-market` 负责业务执行层：活动上架、积分账户、库存、兑换与抽奖
+- Demo 页面围绕 `推荐 -> 激励 -> 参与 -> 回流` 展示完整闭环
+
+更聚焦的架构说明、联调流程、运行方式和测试命令见：
+[docs/ai-commerce-growth-platform.md](/Users/zhangqixiang/0_1WORK/AIITEM/economic/docs/ai-commerce-growth-platform.md)
 
 [![Python](https://img.shields.io/badge/Python-3.11%2B-blue?logo=python)](python/)
 [![Java](https://img.shields.io/badge/Java-17%2B-orange?logo=java)](java/)

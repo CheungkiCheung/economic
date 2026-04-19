@@ -1,0 +1,162 @@
+# AI 电商增长平台
+
+这份文档用于统一项目主叙事，避免把它讲成“推荐 demo + 抽奖 demo”的拼盘。
+
+## 项目定位
+
+这是一个面向电商增长场景的 AI 多 Agent 决策平台。
+
+- Python 负责 AI 决策层
+- Java `big-market` 负责活动与交易执行层
+- 页面和接口共同展示 `推荐 -> 激励 -> 参与 -> 回流` 的业务闭环
+
+适合秋招时重点讲三件事：
+
+1. 为什么需要 AI 决策层
+2. 为什么业务执行层必须保持强约束和可解释
+3. 为什么这个项目能形成完整闭环而不是单点推荐 demo
+
+## 系统架构
+
+```mermaid
+flowchart LR
+    U["用户请求 /demo 或 /api/v1/growth/decision"] --> P["Python AI 决策层"]
+    P --> FS["用户画像 / 特征 / 实验分组"]
+    P --> BM["Java big-market 聚合读接口"]
+    BM --> DDD["活动 / 积分 / 库存 / SKU / 抽奖域"]
+    FS --> GD["Growth Decision"]
+    BM --> GD["Growth Decision"]
+    GD --> UI["Demo 页面展示推荐、激励、下一步动作"]
+    UI --> W["/api/v1/activity/participate"]
+    W --> DDD
+    DDD --> FB["抽奖结果 / 账户变化 / 曝光反馈"]
+    FB --> P
+```
+
+### 分层职责
+
+- Python
+  - 读取用户输入、历史行为、实验分组
+  - 组装 `growth_decision`
+  - 对外暴露统一读接口 `/api/v1/growth/decision`
+  - 在写侧执行后刷新推荐上下文
+- Java `big-market`
+  - 提供活动上架、账户额度、积分余额、SKU、抽奖执行
+  - 提供聚合读接口 `query_growth_scene`
+  - 保持 DDD 风格的业务约束与执行一致性
+
+## 一次完整请求的时序
+
+### 读链路
+
+1. 前端调用 `/api/v1/growth/decision`
+2. Python `Supervisor` 读取用户画像、候选商品、文案和业务上下文
+3. `BigMarketService` 优先访问 Java `query_growth_scene`
+4. 若聚合接口不可用，则回退到旧的多接口读取链路
+5. Python 返回统一 `growth_decision`
+6. 页面展示：
+   - 推荐权益
+   - 激励余额与剩余次数
+   - 下一步动作
+   - 用户分层与实验组
+
+### 写链路
+
+1. 用户在页面点击“确认兑换并抽奖”
+2. 前端调用 `/api/v1/activity/participate`
+3. Python 转发调用 Java 执行：
+   - 额度装配
+   - 积分兑换
+   - 抽奖
+4. 执行完成后，前端再次调用 `/api/v1/growth/decision`
+5. 页面展示最新余额、奖品结果和刷新后的推荐上下文
+
+## 本地运行
+
+### 1. 启动 Java `big-market`
+
+```bash
+cd /Users/zhangqixiang/0_1WORK/AIITEM/economic/big-market
+export JAVA_HOME=$(/usr/libexec/java_home -v 21)
+mvn -Dmaven.repo.local=/tmp/big-market-m2 -pl big-market-app spring-boot:run
+```
+
+### 2. 启动 Python 服务
+
+```bash
+cd /Users/zhangqixiang/0_1WORK/AIITEM/economic/python
+ECOM_BIG_MARKET_ENABLED=true \
+ECOM_BIG_MARKET_BASE_URL=http://127.0.0.1:8091 \
+PYTHONPATH=. /tmp/economic-venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8000
+```
+
+### 3. 打开演示页
+
+```bash
+open http://127.0.0.1:8000/demo
+```
+
+## 核心接口
+
+### 统一读接口
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/growth/decision \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "user_id": "xiaofuge",
+    "scene": "activity_page",
+    "num_items": 3,
+    "channel": "c01",
+    "source": "s01",
+    "context": {
+      "recent_views": ["digital_accessories", "coupon"],
+      "recent_purchases": ["points_mall"]
+    }
+  }'
+```
+
+### 写接口
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/activity/participate \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "user_id": "xiaofuge",
+    "activity_id": 100401,
+    "sku": 9014,
+    "product_id": "sku:9014",
+    "request_id": "demo-request-id",
+    "experiment_group": "growth_ai",
+    "auto_draw": true,
+    "metadata": {
+      "product_amount": 99,
+      "product_name": "活动商品 SKU-9014"
+    }
+  }'
+```
+
+## 测试命令
+
+### Python
+
+```bash
+cd /Users/zhangqixiang/0_1WORK/AIITEM/economic
+PYTHONPYCACHEPREFIX=/tmp /tmp/economic-venv/bin/python -m pytest python/tests/test_demo_console.py python/tests/test_growth_decision.py python/tests/test_growth_decision_api.py python/tests/test_big_market_integration.py -q
+```
+
+### Java
+
+```bash
+cd /Users/zhangqixiang/0_1WORK/AIITEM/economic/big-market
+export JAVA_HOME=$(/usr/libexec/java_home -v 21)
+mvn -Dmaven.repo.local=/tmp/big-market-m2 -pl big-market-app -Dtest=RaffleActivityControllerTest,ErpOperateControllerTest test
+```
+
+## 秋招讲法
+
+- 技术选型上，我没有把 Agent 和交易执行强行写成一种风格，而是采用 `Python AI 决策层 + Java DDD 业务执行层` 的双核心架构
+- 聚合读接口 `query_growth_scene` 用来降低 AI 侧读取业务上下文的复杂度，同时保留 Java 领域服务的边界
+- 页面不是纯推荐 demo，而是完整体现了推荐、激励、执行和反馈刷新
+
+这套讲法比单独讲推荐算法或者单独讲抽奖系统都更稳，也更容易 defend。

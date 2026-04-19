@@ -76,6 +76,8 @@ def test_build_candidate_products_prefers_affordable_items():
 def test_load_snapshot_parses_big_market_endpoints():
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
+        if path.endswith("/query_growth_scene"):
+            return httpx.Response(404, json={"code": "9999", "info": "not found"})
         if path.endswith("/query_stage_activity_id"):
             return httpx.Response(200, json={"code": "0000", "info": "ok", "data": 100301})
         if path.endswith("/query_sku_product_list_by_activity_id"):
@@ -141,6 +143,8 @@ def test_load_snapshot_parses_big_market_endpoints():
 def test_load_snapshot_returns_none_when_activity_lookup_unavailable():
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
+        if path.endswith("/query_growth_scene"):
+            return httpx.Response(404, json={"code": "9999", "info": "not found"})
         if path.endswith("/query_stage_activity_id"):
             return httpx.Response(503, json={"code": "9999", "info": "service unavailable"})
         raise AssertionError(f"unexpected request path: {path}")
@@ -157,6 +161,52 @@ def test_load_snapshot_returns_none_when_activity_lookup_unavailable():
     )
 
     assert snapshot is None
+
+
+def test_load_snapshot_prefers_growth_scene_endpoint_when_available():
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/query_growth_scene"):
+            return httpx.Response(
+                200,
+                json={
+                    "code": "0000",
+                    "info": "ok",
+                    "data": {
+                        "activityId": 100401,
+                        "channel": "c01",
+                        "source": "s01",
+                        "remainingQuota": 2,
+                        "creditBalance": 188,
+                        "skuCount": 1,
+                        "skuProducts": [],
+                    },
+                },
+            )
+        raise AssertionError(f"unexpected request path: {path}")
+
+    transport = httpx.MockTransport(handler)
+    service = BigMarketService(
+        base_url="http://testserver",
+        enabled=True,
+        client_factory=lambda: httpx.AsyncClient(transport=transport),
+    )
+
+    snapshot = asyncio.run(service.load_snapshot(user_id="u1001", channel="c01", source="s01"))
+
+    assert snapshot is not None
+    assert snapshot.activity_id == 100401
+    assert snapshot.credit_balance == 188.0
+    assert snapshot.user_activity_account is not None
+    assert snapshot.user_activity_account.remaining_quota == 2
+    assert snapshot.channel == "c01"
+    assert snapshot.source == "s01"
+
+
+def test_big_market_service_normalizes_localhost_base_url():
+    service = BigMarketService(base_url="http://localhost:8099", enabled=True)
+
+    assert service.base_url == "http://127.0.0.1:8099"
 
 
 def test_supervisor_integration_with_big_market_snapshot():
