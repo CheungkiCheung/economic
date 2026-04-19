@@ -42,3 +42,23 @@ def test_build_growth_decision_includes_incentive_and_next_action():
     assert decision["next_action"]["type"] == "exchange_and_draw"
     assert decision["incentive_offer"]["ready"] is True
     assert decision["recommended_items"][0]["product_id"] == "sku:101"
+
+
+def test_build_growth_decision_handles_missing_quota_and_user_profile():
+    response = RecommendationResponse(
+        request_id="req-002",
+        user_id="u1002",
+        business_context={
+            "activity_id": 100301,
+            "remaining_quota": "not-a-number",
+            "credit_balance": {"unexpected": True},
+        },
+    )
+
+    decision = build_growth_decision(response=response, user_profile=None)
+
+    assert decision["summary"]["user_segments"] == []
+    assert decision["incentive_offer"]["ready"] is False
+    assert decision["incentive_offer"]["remaining_quota"] == 0
+    assert decision["incentive_offer"]["credit_balance"] == 0.0
+    assert decision["next_action"]["type"] == "view_recommendations"
