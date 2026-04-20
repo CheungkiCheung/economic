@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
-from typing import Any, TypedDict
+from typing import Any, Optional, TypedDict
 
 from langgraph.graph import END, StateGraph
 
@@ -34,14 +34,14 @@ class PipelineState(TypedDict, total=False):
     user_id: str
     scene: str
     num_items: int
-    channel: str | None
-    source: str | None
-    activity_id: int | None
+    channel: Optional[str]
+    source: Optional[str]
+    activity_id: Optional[int]
     context: dict[str, Any]
     business_context: dict[str, Any]
     experiment_group: str
 
-    user_profile: UserProfile | None
+    user_profile: Optional[UserProfile]
     raw_products: list[Product]
     ranked_products: list[Product]
     available_ids: set[str]

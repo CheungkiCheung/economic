@@ -10,10 +10,10 @@
     <div class="page-shell">
       <header class="hero-shell">
         <section class="hero-copy">
-          <p class="eyebrow">AI Commerce Growth Decision Platform</p>
-          <h1>AI 电商增长决策平台</h1>
+          <p class="eyebrow">AI Commerce Growth Command Center</p>
+          <h1>AI 电商增长指挥舱</h1>
           <p class="hero-text">
-            把推荐、激励、参与执行和结果回流放在同一页里，让你能清楚讲出 AI 如何为活动增长做出下一步决策。
+            一屏展示 Java 活动快照、Python AI 决策、Agent 评测、抽奖执行与增长指标回流，让面试官能直接看到完整业务闭环。
           </p>
           <div class="hero-actions">
             <button id="recommendButton" class="primary-button" type="button">刷新推荐</button>
@@ -61,6 +61,29 @@
           </div>
         </section>
       </header>
+
+      <section id="kpiStrip" class="kpi-strip" aria-label="增长指标概览">
+        <article class="kpi-card">
+          <span>曝光</span>
+          <strong data-kpi="exposures">--</strong>
+          <small>recommendation_exposure</small>
+        </article>
+        <article class="kpi-card">
+          <span>点击</span>
+          <strong data-kpi="clicks">--</strong>
+          <small>recommendation_click</small>
+        </article>
+        <article class="kpi-card">
+          <span>转化</span>
+          <strong data-kpi="conversions">--</strong>
+          <small>recommendation_conversion</small>
+        </article>
+        <article class="kpi-card accent">
+          <span>CTR / CVR</span>
+          <strong data-kpi="rate">--</strong>
+          <small>按实验组实时归因</small>
+        </article>
+      </section>
 
       <main class="activity-layout">
         <section class="panel experience-panel">
@@ -134,7 +157,7 @@
           </div>
         </section>
 
-        <section class="panel shelf-panel">
+        <section id="decisionWorkbench" class="panel shelf-panel">
           <div class="panel-head">
             <div>
               <h2>AI 推荐权益</h2>
@@ -163,6 +186,27 @@
           </div>
         </section>
 
+        <section id="agentTracePanel" class="panel agent-panel">
+          <div class="panel-head">
+            <div>
+              <h2>Agent 决策链路</h2>
+              <p class="meta-text">把多 Agent 编排讲成可观察的工程链路，而不是一句“用了 AI”。</p>
+            </div>
+          </div>
+          <div id="agentTrace" class="agent-trace"></div>
+        </section>
+
+        <section id="evaluationPanel" class="panel eval-panel">
+          <div class="panel-head">
+            <div>
+              <h2>Agent 评测矩阵</h2>
+              <p class="meta-text">离线规则评测保证推荐不违反库存、额度、归因和下一步动作约束。</p>
+            </div>
+          </div>
+          <div id="evaluationSummary" class="evaluation-summary"></div>
+          <div id="evaluationChecks" class="evaluation-checks"></div>
+        </section>
+
         <section class="panel timeline-panel">
           <div class="panel-head">
             <div>
@@ -171,6 +215,26 @@
             </div>
           </div>
           <ul id="eventFeed" class="event-feed"></ul>
+        </section>
+
+        <section id="systemHealthPanel" class="panel health-panel">
+          <div class="panel-head">
+            <div>
+              <h2>系统韧性</h2>
+              <p class="meta-text">展示 big-market 连接、熔断状态和本地联调边界，方便回答高并发和低资源问题。</p>
+            </div>
+          </div>
+          <div id="systemHealth" class="health-grid"></div>
+        </section>
+
+        <section id="apiEvidencePanel" class="panel evidence-panel">
+          <div class="panel-head">
+            <div>
+              <h2>接口证据</h2>
+              <p class="meta-text">把 request_id、实验组、活动 ID、SKU 和抽奖结果保留下来，支撑面试现场追问。</p>
+            </div>
+          </div>
+          <div id="apiEvidence" class="api-evidence"></div>
         </section>
 
         <section class="panel recap-panel">

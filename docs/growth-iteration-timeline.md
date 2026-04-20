@@ -206,6 +206,205 @@ PYTHONPYCACHEPREFIX=/tmp /tmp/economic-venv/bin/python -m pytest python/tests -q
 - 面试时可以直接说：我不是只做了页面演示，而是把闭环写成自动化测试。
 - 这条测试把业务叙事和工程证据统一起来。
 
+## 7. 本地真实联调闭环
+
+### 问题
+
+- 自动化测试能证明接口逻辑闭环，但秋招面试还可能继续追问：真实 Java 服务、Redis、RabbitMQ、MySQL 拉起来后是否也能跑通？
+- 第一次本地启动 Java 时默认走了 `dev` profile，Redis 指向 `192.168.1.108:16379`，不适合当前本机演示环境。
+- 切到 `test` profile 后又遇到 8099 端口被旧 Java 进程占用，说明演示环境也需要启动排障和端口治理。
+
+### 换方案
+
+- Java 侧使用 `-Dspring.profiles.active=test` 启动 `big-market-app`，本地依赖改走：
+  - MySQL：`127.0.0.1:13306`
+  - Redis：`127.0.0.1:16379`
+  - RabbitMQ：`127.0.0.1:5672`
+- 清理占用 8099 的旧 Java 进程后，用 jar 方式启动 Java 服务。
+- Python 侧通过 `ECOM_BIG_MARKET_BASE_URL=http://127.0.0.1:8099` 连接真实 Java 聚合接口。
+
+### 复测
+
+真实联调日期：`2026-04-20`。
+
+1. Java 聚合快照接口返回成功：
+
+```bash
+curl -sS -m 5 'http://127.0.0.1:8099/api/v1/raffle/erp/query_growth_scene?userId=xfg&channel=c01&source=s01'
+```
+
+关键结果：
+
+```json
+{
+  "code": "0000",
+  "data": {
+    "activityId": 100401,
+    "remainingQuota": 114,
+    "creditBalance": 121.10,
+    "skuCount": 3
+  }
+}
+```
+
+2. Python 增长决策读取真实 Java 快照后返回 3 个 SKU，并给出 `exchange_and_draw` 下一步动作。
+
+3. 显式曝光上报成功：
+
+```json
+{"status":"recorded","event_type":"exposure"}
+```
+
+4. 参与活动成功，Python 编排 Java 完成兑换和抽奖：
+
+```json
+{
+  "success": true,
+  "exchange_success": true,
+  "draw_success": true,
+  "award": {
+    "award_id": 110,
+    "award_title": "1次使用次数"
+  }
+}
+```
+
+5. 指标回流成功：
+
+```json
+{
+  "funnels": {
+    "control": {
+      "exposures": 1,
+      "clicks": 1,
+      "conversions": 1,
+      "ctr": 1.0,
+      "cvr": 1.0
+    }
+  }
+}
+```
+
+6. Agent 规则评测通过：
+
+```json
+{
+  "passed": true,
+  "grade": "pass",
+  "score": 1.0,
+  "summary": {
+    "checked_count": 6,
+    "passed_count": 6,
+    "failed_count": 0
+  }
+}
+```
+
+7. Demo 状态页和页面可访问：
+
+```json
+{
+  "ui_available": true,
+  "big_market": {
+    "enabled": true,
+    "base_url": "http://127.0.0.1:8099",
+    "circuit_open": false
+  }
+}
+```
+
+`/demo` 返回 HTTP `200`。
+
+### 发现的新边界
+
+- `actuator/health` 在本地真实 Java 进程上出现超时，但业务聚合接口、兑换抽奖链路正常。这说明后续如果要把项目包装成更完整的生产可观测性项目，需要单独治理健康检查依赖和超时策略。
+- Python 启动时可选 graph 初始化出现兼容性告警，但 FastAPI 主链路正常启动。根因是 LangGraph 在 Python 3.9 下会通过 `typing.get_type_hints()` 反射 `TypedDict`，而 `str | None` 这类 PEP 604 写法在运行期求值会失败。
+
+### 继续优化
+
+- 新增 `python/tests/test_recommendation_graph.py`，先复现 `build_recommendation_graph()` 在 Python 3.9 下的失败。
+- 将 `PipelineState` 的可选字段从 `X | None` 改为 `Optional[X]`，保持业务逻辑不变，只修复 LangGraph 运行期类型反射兼容性。
+- 重启 Python 服务后不再出现 `app.graph_init_failed`，并且 `/api/v1/recommend/graph` 可返回真实 Java 业务上下文下的推荐商品、营销文案和实验组。
+
+### 提升
+
+- 闭环从“测试替身可跑”升级为“Python AI 决策 + Java DDD 业务系统 + Redis/RabbitMQ/MySQL 本地依赖”真实联调可跑。
+- 面试叙述可以加入工程排障时间线：profile 错误、端口占用、健康检查超时、可选模块告警，这些都体现了不是只写 demo，而是按真实服务方式推进闭环。
+- 最终可演示链路变成：`Java 业务快照 -> Python 增长决策 -> 曝光埋点 -> 兑换抽奖 -> 指标回流 -> Agent 评测 -> LangGraph 可选演示 -> Demo 页面`。
+
+## 8. 企业级前端指挥舱
+
+### 问题
+
+- 原页面已经能演示闭环，但信息结构更像活动页，面试官需要听解释才能理解工程亮点。
+- Agent 评测、漏斗指标、系统韧性和接口证据分散在接口里，没有被前端产品化。
+- 如果直接引入 React/Next.js，会增加构建链路和演示风险，不利于先把秋招主线跑稳。
+
+### 换方案
+
+- 将 `/demo` 升级为 `AI Commerce Growth Command Center`，定位从“活动页”升级为“企业增长指挥舱”。
+- 一屏展示 KPI、增长决策、Agent 链路、评测矩阵、系统韧性、接口证据和真实抽奖执行。
+- 继续使用 FastAPI 静态前端，避免为了视觉升级引入新的构建链路。
+- 为前端新增静态契约测试，先红灯，再补页面结构、JS 能力和 CSS 视觉 token。
+
+### 复测
+
+- `python/tests/test_demo_console.py` 先新增 3 个失败测试，覆盖企业级结构、metrics/evaluation/system health 渲染能力和 dashboard 视觉 token。
+- 修改后 focused test 通过：
+
+```bash
+PYTHONPYCACHEPREFIX=/tmp /tmp/economic-venv/bin/python -m pytest python/tests/test_demo_console.py -q
+```
+
+关键结果：
+
+```text
+8 passed
+```
+
+### 提升
+
+- 页面从“功能 demo”升级为“企业增长运营台”，更适合秋招现场展示。
+- 面试讲法从口头解释变成前端可视化证据：决策、执行、回流、评测和韧性都能被看到。
+- 后续如果要做完整前端工程，可以在这个稳定 demo 基础上单独规划 React + TypeScript + shadcn/ui + Recharts + Agent UI，而不是一开始就把演示链路复杂化。
+
+## 9. 演示启动一键化
+
+### 问题
+
+- 真实闭环和企业级前端都已经能跑，但面试现场最怕环境变量、端口、Java profile 或服务启动顺序出错。
+- 如果每次都依赖手动命令，项目容易被看成个人 demo，而不是可交付工程。
+- MySQL、Redis、RabbitMQ、Java、Python 的依赖关系需要被显式检查，避免现场排障没有抓手。
+
+### 换方案
+
+- 新增 `scripts/start-demo.sh`，提供演示环境体检和一键启动。
+- 脚本默认检查本地 MySQL `13306`、Redis `16379`、RabbitMQ `5672`、Java `8099` 和 Python `8000`。
+- Java 使用 `-Dspring.profiles.active=test`，Python 自动设置 `ECOM_BIG_MARKET_BASE_URL=http://127.0.0.1:8099`。
+- 脚本不强杀进程、不删除目录，端口已占用时复用当前服务并输出中文提示。
+- 新增 `docs/demo-runbook.zh-CN.md`，用中文记录启动、体检、日志、演示路径和常见问题。
+
+### 复测
+
+- 先写 `python/tests/test_demo_start_script.py`，红灯确认脚本不存在。
+- 实现脚本后 focused test 通过：
+
+```bash
+PYTHONPYCACHEPREFIX=/tmp /tmp/economic-venv/bin/python -m pytest python/tests/test_demo_start_script.py -q
+```
+
+关键结果：
+
+```text
+3 passed
+```
+
+### 提升
+
+- 演示链路从“手动启动”升级为“可体检、可启动、可排障”的交付形态。
+- 面试时可以回答：我不仅做了功能闭环，还补了演示环境治理、日志定位和依赖检查。
+- 这一步自然引出后续可观测性治理：健康检查、启动探针、日志聚合和服务依赖图。
+
 ## 面试讲法
 
 推荐用下面这条时间线讲，不要一上来堆所有技术点：
@@ -220,7 +419,13 @@ PYTHONPYCACHEPREFIX=/tmp /tmp/economic-venv/bin/python -m pytest python/tests -q
 8. **第四次换方案**：新增 `/api/v1/growth/evaluate`，用规则评测保底业务正确性。
 9. **第五次发现问题**：下游 Java 在低资源或高并发下可能不可用。
 10. **第五次换方案**：增加 timeout、fallback、circuit breaker，保护 Python 和 Java 两侧。
-11. **最终验证**：用 API 级闭环测试证明 `decision -> exposure -> participate -> metrics -> evaluate` 全链路可跑。
+11. **第六次发现问题**：自动化测试通过后，真实本地联调还会遇到 profile、端口占用、健康检查超时等环境问题。
+12. **第六次换方案**：固定 `test` profile、本地依赖端口和启动顺序，保留真实排障证据。
+13. **第七次发现问题**：原前端像活动页，不能一眼展示工程闭环和 Agent 评测。
+14. **第七次换方案**：升级为企业级增长指挥舱，把 KPI、Agent 链路、评测矩阵、系统韧性和接口证据产品化。
+15. **第八次发现问题**：功能能跑不等于面试现场稳，启动顺序、端口和 profile 都需要治理。
+16. **第八次换方案**：新增一键启动脚本和中文运行手册，把演示环境体检产品化。
+17. **最终验证**：用 API 级闭环测试、本地真实联调、前端契约测试和启动脚本契约测试同时证明 `decision -> exposure -> participate -> metrics -> evaluate -> demo` 全链路可跑。
 
 一句话总结：
 

@@ -44,3 +44,33 @@ def test_growth_iteration_timeline_documents_problem_solution_eval_story():
     ]
     for evidence in required_evidence:
         assert evidence in content
+
+
+def test_interview_demo_script_documents_live_presentation_path():
+    script_path = main_app.BASE_DIR.parent / "docs" / "interview-demo-script.zh-CN.md"
+
+    content = script_path.read_text(encoding="utf-8")
+
+    required_sections = [
+        "# AI 电商增长平台面试演示讲稿",
+        "## 1 分钟项目介绍",
+        "## 3 分钟架构讲解",
+        "## 5 分钟现场演示路径",
+        "## 高频追问回答",
+        "## 演示前检查清单",
+    ]
+    for section in required_sections:
+        assert section in content
+
+    required_keywords = [
+        "scripts/start-demo.sh --check-only",
+        "AI Commerce Growth Command Center",
+        "Java big-market",
+        "Python AI 决策层",
+        "Agent 评测",
+        "高并发",
+        "熔断",
+        "幂等",
+    ]
+    for keyword in required_keywords:
+        assert keyword in content

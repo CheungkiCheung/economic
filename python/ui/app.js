@@ -15,6 +15,9 @@ const state = {
   lastExecution: null,
   lastInput: null,
   demoStatus: null,
+  metrics: null,
+  evaluation: null,
+  lastApiEvidence: [],
   selectedProductId: null,
   modalOpen: false,
   modalExecution: null,
@@ -41,6 +44,12 @@ const elements = {
   activeChannel: document.getElementById("activeChannel"),
   heroBalanceValue: document.getElementById("heroBalanceValue"),
   heroQuotaValue: document.getElementById("heroQuotaValue"),
+  kpiStrip: document.getElementById("kpiStrip"),
+  agentTrace: document.getElementById("agentTrace"),
+  evaluationSummary: document.getElementById("evaluationSummary"),
+  evaluationChecks: document.getElementById("evaluationChecks"),
+  systemHealth: document.getElementById("systemHealth"),
+  apiEvidence: document.getElementById("apiEvidence"),
   drawModal: document.getElementById("drawModal"),
   drawCloseButton: document.getElementById("drawCloseButton"),
   drawProductName: document.getElementById("drawProductName"),
@@ -168,6 +177,17 @@ function appendEvent(message) {
   }
 }
 
+function rememberApiEvidence(label, payload) {
+  state.lastApiEvidence = [
+    {
+      label,
+      time: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
+      payload: cloneData(payload),
+    },
+    ...state.lastApiEvidence,
+  ].slice(0, 6);
+}
+
 function setRecommendLoading(isLoading) {
   elements.recommendButton.disabled = isLoading;
   elements.recommendButton.textContent = isLoading ? "刷新中..." : "刷新推荐";
@@ -218,6 +238,18 @@ function getDecisionItems() {
 
 function getDecisionContext() {
   return state.growthDecision?.explanation?.business_context || {};
+}
+
+function getActiveFunnel() {
+  const group = state.growthDecision?.summary?.experiment_group || "control";
+  return state.metrics?.business?.funnels?.[group] || {
+    exposures: 0,
+    clicks: 0,
+    conversions: 0,
+    ctr: 0,
+    cvr: 0,
+    conversion_per_exposure: 0,
+  };
 }
 
 function getDecisionCopies() {
@@ -482,11 +514,138 @@ function renderDrawModal() {
   }
 }
 
+function renderKpiStrip() {
+  if (!elements.kpiStrip) {
+    return;
+  }
+  const funnel = getActiveFunnel();
+  const values = {
+    exposures: funnel.exposures,
+    clicks: funnel.clicks,
+    conversions: funnel.conversions,
+    rate: `${Math.round((funnel.ctr || 0) * 100)}% / ${Math.round((funnel.cvr || 0) * 100)}%`,
+  };
+  Object.entries(values).forEach(([key, value]) => {
+    const node = elements.kpiStrip.querySelector(`[data-kpi="${key}"]`);
+    if (node) {
+      node.textContent = formatMetric(value);
+    }
+  });
+}
+
+function renderAgentTrace() {
+  if (!elements.agentTrace) {
+    return;
+  }
+  const decision = state.growthDecision;
+  const context = getDecisionContext();
+  const items = getDecisionItems();
+  const steps = [
+    ["UserProfileAgent", decision?.summary?.user_segments?.join(" / ") || "等待用户分层", "识别用户意图和最近行为"],
+    ["ProductRecAgent", `${items.length} 个候选权益`, "结合 Java SKU 快照生成推荐列表"],
+    ["InventoryAgent", `${formatMetric(context.sku_count)} 个活动 SKU`, "过滤库存、额度和积分可承受性"],
+    ["MarketingCopyAgent", `${getDecisionCopies().length} 条文案`, "为每个权益生成可解释营销文案"],
+    ["GrowthDecision", decision?.next_action?.label || "等待决策", "输出下一步动作和可执行激励"],
+  ];
+  elements.agentTrace.innerHTML = steps
+    .map(
+      ([name, value, detail], index) => `
+        <article class="agent-step ${decision ? "ready" : ""}">
+          <span>${index + 1}</span>
+          <div>
+            <strong>${escapeHtml(name)}</strong>
+            <p>${escapeHtml(value)}</p>
+            <small>${escapeHtml(detail)}</small>
+          </div>
+        </article>
+      `,
+    )
+    .join("");
+}
+
+function renderEvaluationPanel() {
+  if (!elements.evaluationSummary || !elements.evaluationChecks) {
+    return;
+  }
+  const evaluation = state.evaluation;
+  if (!evaluation) {
+    elements.evaluationSummary.innerHTML = "<strong>等待评测</strong><span>刷新推荐后会自动调用规则评测。</span>";
+    elements.evaluationChecks.innerHTML = "";
+    return;
+  }
+  elements.evaluationSummary.innerHTML = `
+    <strong>${escapeHtml(evaluation.grade || "--")} · ${escapeHtml(formatMetric(evaluation.score))}</strong>
+    <span>${escapeHtml(evaluation.summary?.passed_count ?? 0)} / ${escapeHtml(evaluation.summary?.checked_count ?? 0)} 检查通过</span>
+  `;
+  elements.evaluationChecks.innerHTML = (evaluation.checks || [])
+    .map(
+      (check) => `
+        <article class="eval-check ${escapeHtml(check.status)}">
+          <strong>${escapeHtml(check.id)}</strong>
+          <span>${escapeHtml(check.status)}</span>
+          <p>${escapeHtml(check.message)}</p>
+        </article>
+      `,
+    )
+    .join("");
+}
+
+function renderSystemHealth() {
+  if (!elements.systemHealth) {
+    return;
+  }
+  const health = state.demoStatus?.big_market || {};
+  const rows = [
+    ["big-market", health.enabled ? "已启用" : "本地兜底", health.base_url || "--"],
+    ["Circuit Breaker", health.circuit_open ? "打开" : "关闭", `failure_count=${health.failure_count ?? 0}`],
+    ["Reset Window", `${formatMetric(health.reset_after_seconds)}s`, "下游失败后的恢复探测窗口"],
+  ];
+  elements.systemHealth.innerHTML = rows
+    .map(
+      ([label, value, detail]) => `
+        <article class="health-card ${health.circuit_open ? "danger" : "ok"}">
+          <span>${escapeHtml(label)}</span>
+          <strong>${escapeHtml(value)}</strong>
+          <p>${escapeHtml(detail)}</p>
+        </article>
+      `,
+    )
+    .join("");
+}
+
+function renderApiEvidence() {
+  if (!elements.apiEvidence) {
+    return;
+  }
+  if (!state.lastApiEvidence.length) {
+    elements.apiEvidence.innerHTML = '<p class="empty-state">等待接口调用证据。</p>';
+    return;
+  }
+  elements.apiEvidence.innerHTML = state.lastApiEvidence
+    .map(
+      (item) => `
+        <article class="evidence-card">
+          <div>
+            <strong>${escapeHtml(item.label)}</strong>
+            <span>${escapeHtml(item.time)}</span>
+          </div>
+          <pre>${escapeHtml(JSON.stringify(item.payload, null, 2).slice(0, 520))}</pre>
+        </article>
+      `,
+    )
+    .join("");
+}
+
 function renderAll() {
   renderHeroMetrics();
   renderWallet();
   renderStory();
   renderProducts();
+  renderAgentTrace();
+  renderKpiStrip();
+  renderEvaluationPanel();
+  renderSystemHealth();
+  renderApiEvidence();
   renderRecap();
   renderDrawModal();
 }
@@ -507,10 +666,44 @@ async function requestJson(url, options = {}) {
   return data;
 }
 
+async function fetchMetrics() {
+  const metrics = await requestJson("/api/v1/metrics");
+  state.metrics = metrics;
+  rememberApiEvidence("GET /api/v1/metrics", metrics);
+  return metrics;
+}
+
+async function fetchGrowthEvaluation(payload) {
+  const evaluation = await requestJson("/api/v1/growth/evaluate", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  state.evaluation = evaluation.evaluation || null;
+  rememberApiEvidence("POST /api/v1/growth/evaluate", evaluation);
+  return evaluation;
+}
+
+async function refreshEnterpriseInsights(payload) {
+  const jobs = [fetchMetrics()];
+  if (payload) {
+    jobs.push(fetchGrowthEvaluation(payload));
+  }
+  const results = await Promise.allSettled(jobs);
+  const failed = results.filter((item) => item.status === "rejected");
+  if (failed.length > 0) {
+    appendEvent(`企业面板有 ${failed.length} 个数据源刷新失败，核心推荐链路不受影响。`);
+  }
+  renderKpiStrip();
+  renderEvaluationPanel();
+  renderSystemHealth();
+  renderApiEvidence();
+}
+
 async function fetchDemoStatus() {
   try {
     const status = await requestJson("/api/v1/demo/status");
     applyDemoStatus(status);
+    rememberApiEvidence("GET /api/v1/demo/status", status);
     appendEvent("活动会场已同步后端默认值。");
   } catch (error) {
     elements.healthBadge.textContent = `配置加载失败：${error.message}`;
@@ -573,8 +766,10 @@ async function triggerRecommendation({ manual = true, resetExecution = true } = 
     });
 
     state.growthDecision = response;
+    rememberApiEvidence("POST /api/v1/growth/decision", response);
     renderAll();
     void recordGrowthDecisionExposures(response);
+    void refreshEnterpriseInsights(payload);
     appendEvent(manual ? `增长决策已刷新，返回 ${getDecisionItems().length} 个真实权益。` : "增长决策已自动加载。");
   } catch (error) {
     elements.resultState.textContent = error.message;
@@ -641,11 +836,13 @@ async function participateSelectedProduct() {
       method: "POST",
       body: JSON.stringify(payload),
     });
+    rememberApiEvidence("POST /api/v1/activity/participate", participation);
 
     const refreshed = await requestJson("/api/v1/growth/decision", {
       method: "POST",
       body: JSON.stringify(readFormValues()),
     });
+    rememberApiEvidence("POST /api/v1/growth/decision", refreshed);
 
     state.participation = participation;
     state.growthDecision = refreshed;
@@ -662,6 +859,7 @@ async function participateSelectedProduct() {
     appendEvent("会场权益和账户状态已按真实结果刷新。");
     renderAll();
     void recordGrowthDecisionExposures(refreshed);
+    void refreshEnterpriseInsights(readFormValues());
   } catch (error) {
     state.drawError = error.message;
     appendEvent(`抽奖失败：${error.message}`);

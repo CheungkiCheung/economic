@@ -87,3 +87,39 @@ def test_demo_status_exposes_growth_decision_route():
     assert response.status_code == 200
     assert response.json()["routes"]["growth_decision"] == "/api/v1/growth/decision"
     assert response.json()["routes"]["growth_evaluate"] == "/api/v1/growth/evaluate"
+
+
+def test_demo_console_contains_enterprise_command_center_sections():
+    index_html = (main_app.UI_DIR / "index.html").read_text(encoding="utf-8")
+
+    assert "AI Commerce Growth Command Center" in index_html
+    assert 'id="kpiStrip"' in index_html
+    assert 'id="decisionWorkbench"' in index_html
+    assert 'id="agentTracePanel"' in index_html
+    assert 'id="evaluationPanel"' in index_html
+    assert 'id="systemHealthPanel"' in index_html
+    assert 'id="apiEvidencePanel"' in index_html
+
+
+def test_demo_console_renders_metrics_evaluation_and_system_health():
+    app_js = (main_app.UI_DIR / "app.js").read_text(encoding="utf-8")
+
+    assert "fetchMetrics" in app_js
+    assert "fetchGrowthEvaluation" in app_js
+    assert "renderKpiStrip" in app_js
+    assert "renderAgentTrace" in app_js
+    assert "renderEvaluationPanel" in app_js
+    assert "renderSystemHealth" in app_js
+    assert "renderApiEvidence" in app_js
+
+
+def test_demo_console_uses_enterprise_dashboard_visual_tokens():
+    styles = (main_app.UI_DIR / "styles.css").read_text(encoding="utf-8")
+
+    assert "--surface-command" in styles
+    assert "--accent-cyan" in styles
+    assert ".command-grid" in styles
+    assert ".kpi-strip" in styles
+    assert ".agent-trace" in styles
+    assert ".eval-check" in styles
+    assert "@media (max-width: 860px)" in styles
